@@ -368,7 +368,7 @@ export function create(opts) {
         EditorView.updateListener.of((u) => {
           if (u.docChanged) { clearTimeout(timer); timer = setTimeout(flush, 450); timer = timer || 1; }
           if (u.focusChanged && u.view.hasFocus && opts.onFocus) opts.onFocus(api);
-          if (u.focusChanged && !u.view.hasFocus) flush();
+          if (u.focusChanged && !u.view.hasFocus) { flush(); opts.onBlur && opts.onBlur(api); }
         }),
         EditorView.domEventHandlers({
           mousedown(e, v) {
@@ -378,6 +378,7 @@ export function create(opts) {
               const pos = v.posAtDOM(ex);
               const link = { rel: ex.dataset.rel, name: ex.dataset.name };
               if (e.ctrlKey || e.metaKey || e.button === 1) { opts.onLink && opts.onLink(link, 'tab'); return true; }
+              if (opts.linkClick) { opts.linkClick(link); return true; }   // 다른 동작이 지정되어 있으면 그것을 따릅니다. (Note3D)
               const l = v.state.doc.lineAt(pos);
               // 같은 줄에서 여러 개를 펼치면 글에 나온 순서대로 쌓이도록 합니다.
               v.dispatch({ effects: toggleEmbed.of({ pos: l.to, rel: link.rel, name: link.name, order: pos - l.from }) });

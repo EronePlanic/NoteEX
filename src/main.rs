@@ -3,6 +3,7 @@
 
 mod config;
 mod graph;
+mod space;
 mod git;
 mod links;
 mod notes;
@@ -104,7 +105,20 @@ fn read_entry(s: State<'_, AppState>, rel: String) -> R<RawEntry> {
 }
 
 #[tauri::command]
-fn rename_entry(s: State<'_, AppState>, rel: String, name: String) -> R<String> { notes::rename(&s.notes_dir(), &rel, &name) }
+fn rename_entry(s: State<'_, AppState>, rel: String, name: String) -> R<String> {
+    let root = s.notes_dir();
+    let new_rel = notes::rename(&root, &rel, &name)?;
+    space::rename(&root, &rel, &new_rel);
+    Ok(new_rel)
+}
+
+/// Note3D 배치 정보를 읽습니다.
+#[tauri::command]
+fn load_space(s: State<'_, AppState>) -> serde_json::Value { space::load(&s.notes_dir()) }
+
+/// Note3D 배치 정보를 저장합니다.
+#[tauri::command]
+fn save_space(s: State<'_, AppState>, data: serde_json::Value) -> R<()> { space::save(&s.notes_dir(), &data) }
 
 #[tauri::command]
 fn delete_entry(s: State<'_, AppState>, rel: String) -> R<()> { notes::delete(&s.notes_dir(), &rel) }
@@ -236,7 +250,7 @@ fn main() {
             get_config, set_boxed, pick_notes_dir, list_docs, new_doc, tree, render_entry, render_block, read_raw,
             write_entry, sync_notes, startup, open_notes_folder, open_url, app_version,
             pending_update, install_update, toggle_fullscreen, read_entry, rename_entry, delete_entry, search,
-            graph_data, connect_notes, disconnect_notes
+            graph_data, connect_notes, disconnect_notes, load_space, save_space
         ])
         .run(tauri::generate_context!())
         .expect("NoteEX를 실행하지 못했습니다.");
