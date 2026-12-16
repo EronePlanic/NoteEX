@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>NoteEX</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="boxed">
+  <aside id="sidebar">
+    <div class="brand">NoteEX</div>
+    <nav id="docList"></nav>
+    <div class="side-bottom">
+      <button id="newDoc">새 문서</button>
+      <button id="syncBtn">동기화</button>
+      <button id="folderBtn" title="노트 폴더 바꾸기">노트 폴더</button>
+      <button id="openFolderBtn" title="탐색기에서 열기">폴더 열기</button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="tabs"></div>
+    <div id="toolbar">
+      <div class="crumb" id="crumb"></div>
+      <div class="tools">
+        <button id="boxToggle" title="칸 켜기/끄기">칸</button>
+        <button id="expandAll" title="모두 펼치기">펼치기</button>
+        <button id="collapseAll" title="모두 접기">접기</button>
+        <button id="subToggle" title="하위 항목 한번에 보기">하위</button>
+        <button id="editBtn" title="Ctrl+E">편집</button>
+      </div>
+    </div>
+    <div id="content"></div>
+  </main>
+
+  <aside id="subPanel" class="hidden">
+    <div class="panel-head">하위 항목</div>
+    <div id="subTree"></div>
+  </aside>
+
+  <footer id="status"></footer>
+
+  <div id="modal" class="hidden">
+    <div class="modal-box">
+      <div id="modalTitle"></div>
+      <input id="modalInput" type="text" spellcheck="false" />
+      <div class="modal-btns"><button id="modalCancel">취소</button><button id="modalOk">확인</button></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

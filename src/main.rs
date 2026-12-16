@@ -1,0 +1,125 @@
+// NoteEX의 Rust (Tauri) 백엔드입니다.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod config;
+mod git;
+mod links;
+mod notes;
+mod render;
+
+use config::Config;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+struct AppState { config: Mutex<Config>, config_path: PathBuf, home: PathBuf }
+
+impl AppState {
+    fn notes_dir(&self) -> PathBuf { self.config.lock().unwrap().notes_dir.clone() }
+    fn save(&self) { let _ = self.config.lock().unwrap().save(&self.config_path); }
+}
+
+type R<T> = Result<T, String>;
+
+#[derive(Serialize)]
+struct Entry { rel: String, exists: bool, html: String, children: Vec<String> }
+
+#[derive(Serialize)]
+struct Raw { exists: bool, content: String }
+
+#[derive(Serialize)]
+struct SyncResult { ok: bool, msg: String }
+
+#[tauri::command]
+fn get_config(s: State<'_, AppState>) -> Config { s.config.lock().unwrap().clone() }
+
+#[tauri::command]
+fn set_boxed(s: State<'_, AppState>, on: bool) { s.config.lock().unwrap().boxed = on; s.save(); }
+
+#[tauri::command]
+async fn pick_notes_dir(app: AppHandle, s: State<'_, AppState>) -> R<Config> {
+    if let Some(p) = app.dialog().file().set_title("노트 폴더를 선택해 주세요").blocking_pick_folder() {
+        let p = p.into_path().map_err(|e| e.to_string())?;
+        s.config.lock().unwrap().notes_dir = p;
+        s.save();
+    }
+    Ok(s.config.lock().unwrap().clone())
+}
+
+#[tauri::command]
+fn list_docs(s: State<'_, AppState>) -> Vec<String> { notes::children(&s.notes_dir(), "") }
+
+#[tauri::command]
+fn tree(s: State<'_, AppState>, rel: String) -> Vec<notes::Node> { notes::tree(&s.notes_dir(), &rel, 0) }
+
+#[tauri::command]
+fn render_entry(s: State<'_, AppState>, rel: String) -> R<Entry> {
+    let root = s.notes_dir();
+    notes::safe(&root, &rel)?;
+    let children = notes::children(&root, &rel);
+    Ok(match notes::read(&root, &rel) {
+        Some(text) => Entry { html: render::render(&text, &rel, &children), rel, exists: true, children },
+        None => Entry { html: String::new(), rel, exists: false, children },
+    })
+}
+
+#[tauri::command]
+fn read_raw(s: State<'_, AppState>, rel: String) -> R<Raw> {
+    let root = s.notes_dir();
+    notes::safe(&root, &rel)?;
+    Ok(match notes::read(&root, &rel) { Some(c) => Raw { exists: true, content: c }, None => Raw { exists: false, content: String::new() } })
+}
+
+#[tauri::command]
+fn write_entry(s: State<'_, AppState>, rel: String, content: String) -> R<()> { notes::write(&s.notes_dir(), &rel, &content) }
+
+#[tauri::command]
+async fn sync_notes(s: State<'_, AppState>) -> R<SyncResult> {
+    let (ok, msg) = git::sync_notes(&s.notes_dir(), &s.home, true);
+    Ok(SyncResult { ok, msg })
+}
+
+/// 시작할 때 노트를 받아오고 NoteEX 새 버전을 확인합니다.
+#[tauri::command]
+async fn startup(s: State<'_, AppState>) -> R<String> {
+    let notes = s.notes_dir();
+    let mut msg = git::check_app_update(&s.home);
+    if notes.is_dir() { msg.push_str(" · "); msg.push_str(&git::sync_notes(&notes, &s.home, false).1); }
+    Ok(msg)
+}
+
+#[tauri::command]
+fn open_notes_folder(app: AppHandle, s: State<'_, AppState>) -> R<()> {
+    app.opener().open_path(s.notes_dir().to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) -> R<()> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) { return Err("열 수 없는 주소입니다.".into()); }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn app_version(app: AppHandle) -> String { app.package_info().version.to_string() }
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let home = config::app_home();
+            let config_path = app.path().app_config_dir()?.join("config.json");
+            let config = Config::load(&config_path, &home);
+            app.manage(AppState { config: Mutex::new(config), config_path, home });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_config, set_boxed, pick_notes_dir, list_docs, tree, render_entry, read_raw,
+            write_entry, sync_notes, startup, open_notes_folder, open_url, app_version
+        ])
+        .run(tauri::generate_context!())
+        .expect("NoteEX를 실행하지 못했습니다.");
+}
