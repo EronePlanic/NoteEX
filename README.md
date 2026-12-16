@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo-light.png" width="120" alt="NoteEX"></p>
+
 # NoteEX
 
 NoteEX는 깃허브로 관리되는 확장형 노트입니다. Rust(Tauri 2)로 동작합니다.
