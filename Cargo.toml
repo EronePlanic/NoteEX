@@ -1,6 +1,6 @@
 [package]
 name = "noteex"
-version = "0.4.0"
+version = "0.5.1"
 edition = "2021"
 description = "깃허브로 관리되는 확장형 노트입니다."
 publish = false

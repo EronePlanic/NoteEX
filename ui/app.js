@@ -22,6 +22,8 @@ const api = {
   graph: () => invoke('graph_data'),
   connect: (from, to) => invoke('connect_notes', { from, to }),
   disconnect: (from, to) => invoke('disconnect_notes', { from, to }),
+  loadSpace: () => invoke('load_space'),
+  saveSpace: (data) => invoke('save_space', { data }),
 };
 
 const $ = (s) => document.querySelector(s);
@@ -67,11 +69,11 @@ const iconBtn = (name, title, size) => { const b = el('button', 'icon'); b.inner
 document.querySelectorAll('[data-icon]').forEach((b) => { b.innerHTML = svg(b.dataset.icon, b.classList.contains('sm') ? 16 : 18); });
 
 // ---------- 상태 ----------
-const state = { tabs: [], active: -1, mode: 'edit', reading: false, openNodes: new Set(), config: null };
+const state = { tabs: [], active: -1, mode: 'edit', reading: false, view3d: false, openNodes: new Set(), config: null };
 const currentRel = () => (state.active >= 0 ? state.tabs[state.active] : null);
 function load(key, def) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? def; } catch { return def; } }
 function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
-function persist() { save('noteex.tabs', { tabs: state.tabs, active: state.active }); save('noteex.open', [...state.openNodes]); save('noteex.mode', state.mode); }
+function persist() { save('noteex.tabs', { tabs: state.tabs, active: state.active }); save('noteex.open', [...state.openNodes]); save('noteex.mode', state.mode); save('noteex.view3d', state.view3d); }
 
 let statusTimer;
 function status(msg, err = false, sticky = false) {
@@ -204,43 +206,81 @@ function runTool(cmd) {
   if (rec && rec.api) rec.api.run(cmd);
 }
 
-// ---------- 편집 / 보기 / Note3D 모드 ----------
-const MODE_LABEL = {
-  edit: '편집 모드',
-  read: '보기 모드 · 수정할 수 없습니다',
-  '3d': 'Note3D · 카드 제목을 끌어 옮기고, 오른쪽 점을 다른 카드로 끌어 연결합니다',
-};
+// ---------- 편집 / 보기 모드 + Note3D 화면 ----------
+// 편집·보기는 "고칠 수 있는지", Note3D 는 "어떤 화면으로 보는지"를 정합니다. 둘은 따로 켜고 끕니다.
+function drawModeLabel() {
+  const m = state.mode === 'edit' ? '편집 모드' : '보기 모드 · 수정할 수 없습니다';
+  $('#modeLabel').textContent = state.view3d ? `Note3D · ${m}${state.mode === 'edit' ? ' · 카드 내용을 누르면 바로 고칠 수 있습니다' : ''}` : m;
+}
 function setMode(mode) {
   flushAll();
-  const was = state.mode;
   state.mode = mode; state.reading = mode !== 'edit'; persist();
   document.body.classList.toggle('reading', state.reading);
-  document.body.classList.toggle('mode-3d', mode === '3d');
   for (const b of document.querySelectorAll('#modeSwitch button')) b.classList.toggle('on', b.dataset.mode === mode);
-  $('#modeLabel').textContent = MODE_LABEL[mode];
-  $('#content').classList.toggle('hidden', mode === '3d');
-  $('#space').classList.toggle('hidden', mode !== '3d');
-  if (mode === '3d') { enter3D(); return; }
-  if (was === '3d') { leave3D(); refresh(); return; }
+  drawModeLabel();
+  if (state.view3d) { space && space.setEditable(!state.reading); return; }
   for (const r of editors) r.api && r.api.setReadOnly(state.reading);
   const t = $('.inline-title'); if (t) t.readOnly = state.reading;
 }
+function setView3D(on) {
+  flushAll();
+  state.view3d = on; persist();
+  document.body.classList.toggle('mode-3d', on);
+  $('#note3dBtn').classList.toggle('on', on);
+  $('#content').classList.toggle('hidden', on);
+  $('#space').classList.toggle('hidden', !on);
+  drawModeLabel();
+  if (on) enter3D(); else { leave3D(); refresh(); }
+}
 document.querySelectorAll('#modeSwitch button').forEach((b) => { b.onclick = () => { if (b.dataset.mode !== state.mode) setMode(b.dataset.mode); }; });
+$('#note3dBtn').onclick = () => setView3D(!state.view3d);
 
 // ---------- Note3D ----------
 let space = null;
 async function enter3D() {
   destroyAll(); $('#content').replaceChildren();
   if (!space) {
+    const store = await api.loadSpace().catch(() => ({}));
     space = NX3D.create($('#space'), {
-      onOpen: (rel) => { openTabRaw(rel); setMode('edit'); },
+      store,
+      editable: !state.reading,
+      mountEditor: mountCardEditor,
+      save: (data) => api.saveSpace(data).catch((e) => status(String(e), true)),
+      onOpen: (rel) => { openTabRaw(rel); setView3D(false); },
       onConnect: connectNotes,
+      onConnectMany: connectMany,
       onMenu: cardMenu,
+      onSelectionMenu: selectionMenu,
+      onEdgeMenu: edgeMenu,
+      onGroupMenu: groupMenu,
+      onCreate: createAt,
+      onHelp: () => $('#help').classList.remove('hidden'),
+      onIsolate: (on) => $('#iso3d').classList.toggle('on', on),
     });
   }
   await reload3D(currentRel());
 }
-function leave3D() { if (space) { space.destroy(); space = null; } $('#find3d').value = ''; }
+function leave3D() { if (space) { space.destroy(); space = null; } $('#find3d').value = ''; $('#iso3d').classList.remove('on'); }
+// Note3D 카드 안에서 바로 편집하는 편집기입니다.
+function mountCardEditor(host, rel, onClosed) {
+  let api3 = null, closed = false, lastWrite = Promise.resolve();
+  const handle = { destroy() { closed = true; if (api3) api3.destroy(); onClosed && onClosed(); }, flush() { api3 && api3.flush(); } };
+  api.read(rel).then((d) => {
+    if (closed) return;
+    api3 = NXEditor.create({
+      parent: host, doc: d.content, base: rel, children: d.children, readOnly: false,
+      onChange: (text) => { lastWrite = api.write(rel, text).catch((e) => status('저장하지 못했습니다: ' + e, true)); },
+      linkClick: (link) => { if (space && !space.flyTo(link.rel, true)) { openTabRaw(link.rel); setView3D(false); } },
+      onLink: (link) => { openTabRaw(link.rel); setView3D(false); },
+      onBlur: () => {
+        // 편집을 마치면 카드와 연결선을 새 내용으로 다시 그립니다.
+        setTimeout(async () => { if (!closed && api3 && !api3.view.hasFocus) { handle.destroy(); await lastWrite; reload3D(); } }, 200);
+      },
+    });
+    api3.focus(true);
+  }).catch((e) => status('읽지 못했습니다: ' + e, true));
+  return handle;
+}
 async function reload3D(focusRel) {
   if (!space) return;
   try { const g = await api.graph(); space.setData(g, focusRel); $('#count').textContent = `노트 ${g.nodes.length} · 연결 ${g.edges.length}`; }
@@ -253,28 +293,82 @@ async function connectNotes(from, to) {
     if (added) await reload3D();
   } catch (e) { status(String(e), true); }
 }
+async function connectMany(list) {
+  const [hub, ...rest] = list; let n = 0;
+  for (const r of rest) { try { if (await api.connect(hub, r)) n++; } catch {} }
+  status(n ? `${lastName(hub)}에 ${n}개를 연결했습니다.` : '새로 연결할 노트가 없습니다.');
+  if (n) await reload3D();
+}
+async function disconnectNotes(from, to) {
+  try { await api.disconnect(from, to); status(`연결을 끊었습니다: ${lastName(from)} → ${lastName(to)}`); await reload3D(); }
+  catch (e) { status(String(e), true); }
+}
 function cardMenu(e, rel, outgoing) {
   const items = [
-    ['편집 모드로 열기', () => { openTabRaw(rel); setMode('edit'); }],
+    ['페이지로 열기', () => { openTabRaw(rel); setView3D(false); }],
     ['가까이 보기', () => space && space.flyTo(rel, true)],
+    ['이웃만 보기', () => { if (!space) return; space.flyTo(rel, true); $('#iso3d').classList.toggle('on', space.setIsolate(true)); }],
   ];
   if (outgoing.length) {
     items.push('|');
-    for (const to of outgoing) items.push([`연결 끊기: ${lastName(to)}`, async () => {
-      try { await api.disconnect(rel, to); status(`연결을 끊었습니다: ${lastName(rel)} → ${lastName(to)}`); reload3D(); } catch (er) { status(String(er), true); }
-    }]);
+    for (const to of outgoing) items.push([`연결 끊기: ${lastName(to)}`, () => disconnectNotes(rel, to)]);
   }
   items.push('|', ['새 하위 항목', async () => { await newChild(rel, true); reload3D(); }], ['이름 바꾸기', async () => { await renamePrompt(rel); reload3D(); }], '|', ['삭제', async () => { await deleteEntry(rel); reload3D(); }, true]);
   showMenu(e, items);
 }
+function selectionMenu(e, list) {
+  showMenu(e, [
+    [`${list.length}개 묶기`, () => space && space.groupSelected()],
+    ['서로 연결 (첫 노트에)', () => connectMany(list)],
+    ['줄 맞추기', () => space && space.arrange(list)],
+    ['맞춰 보기', () => space && space.fitTo(list)],
+    '|',
+    ['선택 해제', () => space && space.clearSelection()],
+  ]);
+}
+function edgeMenu(e, edge) {
+  const items = [
+    [`${lastName(edge.from)} 로 이동`, () => space && space.flyTo(edge.from, true)],
+    [`${lastName(edge.to)} 로 이동`, () => space && space.flyTo(edge.to, true)],
+  ];
+  if (edge.kind === 'link') items.push('|', [`연결 끊기: ${lastName(edge.from)} → ${lastName(edge.to)}`, () => disconnectNotes(edge.from, edge.to), true]);
+  else items.push('|', ['상위·하위 관계는 끊을 수 없습니다', () => {}]);
+  showMenu(e, items);
+}
+async function groupMenu(e, g, action) {
+  const rename = async () => { const n = await ask('그룹 이름을 입력해 주세요', g.name); if (n && space) space.updateGroup(g.id, { name: n }); };
+  if (action === 'rename') return rename();
+  const items = [['그룹 보기', () => space && space.fitTo(g.members)], ['그룹 안 노트 선택', () => space && space.select(g.members)], ['이름 바꾸기', rename], ['줄 맞추기', () => space && space.arrange(g.members)], '|'];
+  for (const c of Object.keys(NX3D.GROUP_COLORS)) items.push([`색: ${c}${g.color === c ? ' ✓' : ''}`, () => space && space.updateGroup(g.id, { color: c })]);
+  items.push('|', ['묶음 풀기', () => space && space.removeGroup(g.id), true]);
+  showMenu(e, items);
+}
+async function createAt(pos) {
+  const name = await ask('새 노트 이름을 입력해 주세요'); if (!name) return;
+  try { await api.newDoc(name); space && space.placeNext(name, pos); await reload3D(name); status('새 노트를 만들었습니다: ' + name); }
+  catch (e) { status(String(e), true); }
+}
 $('#find3d').addEventListener('input', (e) => { if (space) { const m = space.search(e.target.value); $('#count').textContent = e.target.value ? `찾은 노트 ${m.length}` : ''; } });
 $('#find3d').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && space) { const m = space.search(e.target.value); if (m[0]) space.flyTo(m[0], true); }
-  if (e.key === 'Escape') { e.target.value = ''; space && space.search(''); }
+  if (e.key === 'Enter' && space) { const m = space.search(e.target.value); if (m[0]) space.flyTo(m[0], true); if (e.shiftKey && m.length) space.select(m); }
+  if (e.key === 'Escape') { e.target.value = ''; space && space.search(''); e.target.blur(); }
 });
 $('#fit3d').onclick = () => space && space.fit();
-$('#layout3d').onclick = () => space && space.relayout();
+$('#layout3d').onclick = async () => { if (space && await ask('모든 카드를 다시 배치할까요? 직접 옮긴 위치가 바뀝니다.', '', { confirm: true })) space.relayout(); };
 $('#here3d').onclick = () => { const r = currentRel(); if (space && r) space.flyTo(r, true); };
+$('#iso3d').onclick = () => {
+  if (!space) return;
+  if (!space.focused) { status('먼저 카드 제목을 눌러 노트를 골라 주세요.'); return; }
+  $('#iso3d').classList.toggle('on', space.setIsolate(!$('#iso3d').classList.contains('on')));
+};
+$('#new3d').onclick = async () => {
+  const name = await ask('새 노트 이름을 입력해 주세요'); if (!name) return;
+  try { await api.newDoc(name); await reload3D(name); } catch (e) { status(String(e), true); }
+};
+$('#size3d').onclick = () => space && space.resetSizes();
+$('#help3d').onclick = () => $('#help').classList.remove('hidden');
+$('#helpClose').onclick = () => $('#help').classList.add('hidden');
+$('#help').addEventListener('mousedown', (e) => { if (e.target.id === 'help') $('#help').classList.add('hidden'); });
 $('#space').addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- 파일 트리 (사이드바) ----------
@@ -414,7 +508,7 @@ async function refresh() {
   flushAll(); destroyAll();
   persist(); drawTabs(); drawTree();
   const rel = currentRel();
-  if (state.mode === '3d') { if (rel && space) space.flyTo(rel, true); return; }
+  if (state.view3d) { if (rel && space) space.flyTo(rel, true); return; }
   const page = el('div', 'page');
   $('#content').replaceChildren(page);
   if (!rel) {
@@ -517,11 +611,12 @@ $('#openFolderBtn').onclick = () => api.openFolder().catch((e) => status(String(
 
 document.addEventListener('keydown', (e) => {
   if (!$('#modal').classList.contains('hidden')) return;
+  if (!$('#help').classList.contains('hidden')) { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); $('#help').classList.add('hidden'); } return; }
   if (e.target.id === 'find3d' && !(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (e.key === 'F11') { e.preventDefault(); api.fullscreen().catch((er) => status(String(er), true)); }
   else if (mod && k === 'e') { e.preventDefault(); setMode(state.mode === 'edit' ? 'read' : 'edit'); }
-  else if (mod && k === 'g') { e.preventDefault(); setMode(state.mode === '3d' ? 'edit' : '3d'); }
+  else if (mod && k === 'g') { e.preventDefault(); setView3D(!state.view3d); }
   else if (mod && (k === 'p' || k === 'o' || (e.shiftKey && k === 'f'))) { e.preventDefault(); openPalette(); }
   else if (mod && k === 'w' && state.active >= 0) { e.preventDefault(); closeTab(state.active); }
   else if (mod && k === 'n') { e.preventDefault(); newDocument(); }
@@ -552,8 +647,8 @@ window.__TAURI__.event.listen('status', (e) => status(String(e.payload), true));
   if (load('noteex.side', true) === false) document.body.classList.add('no-side');
   if (!state.tabs.length) { const tree = await api.tree('').catch(() => []); if (tree[0]) { state.tabs = [tree[0].rel]; state.active = 0; } }
   const mode = load('noteex.mode', 'edit');
-  setMode(['edit', 'read', '3d'].includes(mode) ? mode : 'edit');
-  if (state.mode !== '3d') refresh(); else { drawTabs(); drawTree(); }
+  setMode(mode === 'read' ? 'read' : 'edit');
+  if (load('noteex.view3d', false) === true || mode === '3d') { setView3D(true); drawTabs(); drawTree(); } else refresh();
   api.startup().then((m) => status(m)).then(drawTree).catch((e) => status(String(e), true));
   api.version().then((v) => { document.title = 'NoteEX ' + v; }).catch(() => {});
   api.pendingUpdate().then(applyUpdate).catch(() => {});
