@@ -303,6 +303,7 @@ $('#folderBtn').onclick = async () => {
 $('#openFolderBtn').onclick = () => api.openFolder().catch((e) => status(String(e), true));
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'F11') { e.preventDefault(); invoke('toggle_fullscreen').catch((er) => status(String(er), true)); return; }
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (mod && k === 'e') { e.preventDefault(); if (currentRel()) toggleReading(); }
   else if (mod && k === 'w' && state.active >= 0) { e.preventDefault(); closeTab(state.active); }

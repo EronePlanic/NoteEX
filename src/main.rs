@@ -155,6 +155,13 @@ async fn install_update(app: AppHandle, p: State<'_, PendingUpdate>) -> R<()> {
     Ok(())
 }
 
+/// F11: 전체 화면을 켜고 끕니다.
+#[tauri::command]
+fn toggle_fullscreen(window: tauri::WebviewWindow) -> R<()> {
+    let on = window.is_fullscreen().map_err(|e| e.to_string())?;
+    window.set_fullscreen(!on).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn app_version(app: AppHandle) -> String { app.package_info().version.to_string() }
 
@@ -185,7 +192,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_config, set_boxed, pick_notes_dir, list_docs, new_doc, tree, render_entry, render_block, read_raw,
             write_entry, sync_notes, startup, open_notes_folder, open_url, app_version,
-            pending_update, install_update
+            pending_update, install_update, toggle_fullscreen
         ])
         .run(tauri::generate_context!())
         .expect("NoteEX를 실행하지 못했습니다.");
