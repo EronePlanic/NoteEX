@@ -25,7 +25,7 @@ impl AppState {
 type R<T> = Result<T, String>;
 
 #[derive(Serialize)]
-struct Entry { rel: String, exists: bool, html: String, children: Vec<String> }
+struct Entry { rel: String, exists: bool, blocks: Vec<render::Block>, children: Vec<String> }
 
 #[derive(Serialize)]
 struct Raw { exists: bool, content: String }
@@ -53,6 +53,14 @@ async fn pick_notes_dir(app: AppHandle, s: State<'_, AppState>) -> R<Config> {
 fn list_docs(s: State<'_, AppState>) -> Vec<String> { notes::children(&s.notes_dir(), "") }
 
 #[tauri::command]
+fn new_doc(s: State<'_, AppState>, name: String) -> R<()> {
+    let root = s.notes_dir();
+    if name.contains('/') || name.starts_with('.') || name.starts_with('_') { return Err("이름에 사용할 수 없는 문자가 있습니다.".into()); }
+    if notes::entry_file(&root, &name).is_some() { return Err("같은 이름의 문서가 이미 있습니다.".into()); }
+    notes::write(&root, &name, "")
+}
+
+#[tauri::command]
 fn tree(s: State<'_, AppState>, rel: String) -> Vec<notes::Node> { notes::tree(&s.notes_dir(), &rel, 0) }
 
 #[tauri::command]
@@ -61,9 +69,18 @@ fn render_entry(s: State<'_, AppState>, rel: String) -> R<Entry> {
     notes::safe(&root, &rel)?;
     let children = notes::children(&root, &rel);
     Ok(match notes::read(&root, &rel) {
-        Some(text) => Entry { html: render::render(&text, &rel, &children), rel, exists: true, children },
-        None => Entry { html: String::new(), rel, exists: false, children },
+        Some(text) => Entry { blocks: render::render_blocks(&text, &rel, &children), rel, exists: true, children },
+        None => Entry { blocks: vec![], rel, exists: false, children },
     })
+}
+
+/// 블록 하나만 다시 그립니다. (편집 중 미리보기용)
+#[tauri::command]
+fn render_block(s: State<'_, AppState>, rel: String, src: String) -> R<String> {
+    let root = s.notes_dir();
+    notes::safe(&root, &rel)?;
+    let children = notes::children(&root, &rel);
+    Ok(render::render_blocks(&src, &rel, &children).into_iter().map(|b| b.html).collect::<Vec<_>>().join(""))
 }
 
 #[tauri::command]
@@ -124,7 +141,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_config, set_boxed, pick_notes_dir, list_docs, tree, render_entry, read_raw,
+            get_config, set_boxed, pick_notes_dir, list_docs, new_doc, tree, render_entry, render_block, read_raw,
             write_entry, sync_notes, startup, open_notes_folder, open_url, app_version
         ])
         .run(tauri::generate_context!())
