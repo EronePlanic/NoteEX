@@ -9,6 +9,40 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { autocompletion } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
+import katex from 'katex';
+
+// ---------- 수식 (KaTeX) ----------
+const MATH_LANGS = /^(math|latex|tex|katex)$/i;
+export function renderTex(el, tex, display) {
+  try { katex.render(tex, el, { throwOnError: false, displayMode: display, output: 'html' }); }
+  catch (e) { el.textContent = tex; el.classList.add('tex-error'); }
+}
+function copyText(text, btn) {
+  const done = () => { if (!btn) return; const o = btn.textContent; btn.textContent = '복사됨'; btn.classList.add('ok'); setTimeout(() => { btn.textContent = o; btn.classList.remove('ok'); }, 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => fallback());
+  else fallback();
+  function fallback() { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch {} ta.remove(); }
+}
+// HTML 로 그려진 노트(Note3D 카드 등)에 수식과 코드 복사 버튼을 입힙니다.
+export function enhanceHtml(root, { tex = true } = {}) {
+  if (tex) {
+    root.querySelectorAll('.math-inline, .math-display').forEach((m) => renderTex(m, m.textContent, m.classList.contains('math-display')));
+    root.querySelectorAll('pre > code').forEach((c) => {
+      const lang = (c.className.match(/language-(\S+)/) || [])[1] || '';
+      if (MATH_LANGS.test(lang)) { const d = document.createElement('div'); d.className = 'math-display'; renderTex(d, c.textContent, true); c.parentElement.replaceWith(d); }
+    });
+  } else {
+    root.querySelectorAll('.math-inline').forEach((m) => { m.textContent = '$' + m.textContent + '$'; });
+    root.querySelectorAll('.math-display').forEach((m) => { m.textContent = '$$' + m.textContent + '$$'; });
+  }
+  root.querySelectorAll('pre').forEach((pre) => {
+    if (pre.querySelector('.copy-btn')) return;
+    const b = document.createElement('button'); b.className = 'copy-btn'; b.textContent = '복사'; b.title = '코드 복사';
+    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    b.addEventListener('click', (e) => { e.stopPropagation(); copyText(pre.querySelector('code')?.textContent ?? pre.textContent, b); });
+    pre.appendChild(b);
+  });
+}
 
 // ---------- {{링크}} 해석 (Rust 쪽 규칙과 같습니다) ----------
 const LINK_RE = /\{\{([^{}|\n]+?)(?:\|([^{}\n]+?))?\}\}/g;
@@ -62,6 +96,42 @@ class HrWidget extends WidgetType {
   eq() { return true; }
   toDOM() { const s = document.createElement('span'); s.className = 'cm-hr'; return s; }
 }
+class MathWidget extends WidgetType {
+  constructor(tex, display) { super(); this.tex = tex; this.display = display; }
+  eq(o) { return o.tex === this.tex && o.display === this.display; }
+  toDOM() { const e = document.createElement(this.display ? 'div' : 'span'); e.className = this.display ? 'cm-math-block' : 'cm-math'; renderTex(e, this.tex, this.display); return e; }
+  ignoreEvent() { return false; }
+}
+// 표: 마크다운 표를 실제 표로 그립니다.
+function inlineMd(s) {
+  return escapeHtml(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<i>$1</i>')
+    .replace(/~~([^~]+)~~/g, '<s>$1</s>').replace(/==([^=]+)==/g, '<mark>$1</mark>').replace(/\{\{([^{}|]+?)(?:\|[^{}]+)?\}\}/g, '<u>$1</u>');
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function splitRow(line) {
+  let s = line.trim(); if (s.startsWith('|')) s = s.slice(1); if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  return s.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+}
+class TableWidget extends WidgetType {
+  constructor(src) { super(); this.src = src; }
+  eq(o) { return o.src === this.src; }
+  toDOM() {
+    const lines = this.src.split('\n').filter((l) => l.trim());
+    const head = splitRow(lines[0] || ''), align = splitRow(lines[1] || '').map((c) => (/^:-+:$/.test(c) ? 'center' : /-+:$/.test(c) ? 'right' : 'left'));
+    const rows = lines.slice(2).map(splitRow);
+    const wrap = document.createElement('div'); wrap.className = 'cm-table-render';
+    wrap.innerHTML = `<table><thead><tr>${head.map((h, i) => `<th style="text-align:${align[i] || 'left'}">${inlineMd(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${head.map((_, i) => `<td style="text-align:${align[i] || 'left'}">${inlineMd(r[i] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    wrap.title = '눌러서 표 편집';
+    return wrap;
+  }
+  ignoreEvent() { return false; }
+}
+class CopyWidget extends WidgetType {
+  eq() { return true; }
+  toDOM() { const b = document.createElement('button'); b.className = 'cm-copy copy-btn'; b.textContent = '복사'; b.title = '코드 복사'; return b; }
+  ignoreEvent() { return false; }
+}
+
 class EmbedWidget extends WidgetType {
   constructor(rel, name, ctx) { super(); this.rel = rel; this.name = name; this.ctx = ctx; }
   eq(o) { return o.rel === this.rel; }
@@ -91,6 +161,55 @@ function embedField(ctx) {
           deco = deco.update({ add: [Decoration.widget({ widget: new EmbedWidget(rel, name, ctx), block: true, side: 1 + order, rel }).range(pos)] });
         }
       }
+      return deco;
+    },
+    provide: (f) => EditorView.decorations.from(f),
+  });
+}
+
+// ---------- 여러 줄 블록 (표, 수식) ----------
+// 커서가 블록 안에 없으면 표·수식을 그린 모습으로 바꿉니다.
+function blockField(ctx) {
+  const build = (state) => {
+    const out = []; const doc = state.doc;
+    const touched = (from, to) => state.selection.ranges.some((r) => r.to >= from && r.from <= to);
+    const taken = [];
+    syntaxTree(state).iterate({
+      enter(node) {
+        if (node.name === 'Table') {
+          const a = doc.lineAt(node.from), b = doc.lineAt(node.to);
+          taken.push([a.from, b.to]);
+          if (!touched(a.from, b.to)) out.push(Decoration.replace({ widget: new TableWidget(doc.sliceString(a.from, b.to)), block: true }).range(a.from, b.to));
+          return false;
+        }
+        if (node.name === 'FencedCode') {
+          const a = doc.lineAt(node.from), b = doc.lineAt(node.to);
+          taken.push([a.from, b.to]);
+          const info = node.node.getChild('CodeInfo');
+          const lang = info ? doc.sliceString(info.from, info.to).trim() : '';
+          if (ctx.tex && MATH_LANGS.test(lang) && !touched(a.from, b.to) && b.number > a.number) {
+            const body = doc.sliceString(doc.line(a.number + 1).from, b.number - 1 >= a.number + 1 ? doc.line(b.number - 1).to : doc.line(a.number + 1).from);
+            out.push(Decoration.replace({ widget: new MathWidget(body, true), block: true }).range(a.from, b.to));
+          }
+          return false;
+        }
+      },
+    });
+    if (ctx.tex) {
+      const text = doc.toString();
+      for (const m of text.matchAll(/(^|\n)[ \t]*\$\$([\s\S]+?)\$\$[ \t]*(?=\n|$)/g)) {
+        const from = m.index + m[1].length, to = m.index + m[0].length;
+        if (taken.some(([a, b]) => from <= b && to >= a)) continue;
+        const a = doc.lineAt(from), b = doc.lineAt(to);
+        if (!touched(a.from, b.to)) out.push(Decoration.replace({ widget: new MathWidget(m[2].trim(), true), block: true }).range(a.from, b.to));
+      }
+    }
+    return Decoration.set(out, true);
+  };
+  return StateField.define({
+    create: (state) => build(state),
+    update(deco, tr) {
+      if (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(refresh))) return build(tr.state);
       return deco;
     },
     provide: (f) => EditorView.decorations.from(f),
@@ -150,8 +269,10 @@ function buildDecorations(view, ctx) {
           case 'CodeInfo': if (!isAct(node.from)) add(node.from, node.to, hide); break;
           case 'FencedCode': {
             lineDeco(node.from, node.to, 'cm-codeblock');
-            out.push(line('cm-codefence').range(doc.lineAt(node.from).from));
+            const first = doc.lineAt(node.from);
+            out.push(line('cm-codefence cm-codetop').range(first.from));
             out.push(line('cm-codefence').range(doc.lineAt(node.to).from));
+            out.push(Decoration.widget({ widget: new CopyWidget(), side: 1 }).range(first.to));   // 오른쪽 위 복사 버튼
             break;
           }
           case 'Blockquote': lineDeco(node.from, node.to, 'cm-quote'); break;
@@ -198,6 +319,25 @@ function buildDecorations(view, ctx) {
         if (!a) { add(s, s + 3, hide); add(e - 4, e, hide); } else { add(s, s + 3, mark('cm-mark')); add(e - 4, e, mark('cm-mark')); }
       }
       p = l.to + 1;
+    }
+  }
+
+  // $인라인 수식$
+  if (ctx.tex) {
+    for (const { from, to } of view.visibleRanges) {
+      for (let p = from; p <= to;) {
+        const l = doc.lineAt(p);
+        if (!/^\s*\$\$/.test(l.text)) {
+          for (const m of l.text.matchAll(/(?<![\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$)/g)) {
+            const s = l.from + m.index, e = s + m[0].length;
+            const node = syntaxTree(state).resolveInner(s + 1, 1);
+            if (/Code/.test(node.name)) continue;
+            if (act.has(l.number)) add(s, e, mark('cm-math-raw'));
+            else add(s, e, Decoration.replace({ widget: new MathWidget(m[1], false) }));
+          }
+        }
+        p = l.to + 1;
+      }
     }
   }
 
@@ -333,7 +473,7 @@ const highlight = HighlightStyle.define([
 // opts: { parent, doc, base, children, readOnly, onChange(text), onLink(link, event, open), embed(rel, name) → Element, closeEmbed(rel), onFocus(api) }
 export function create(opts) {
   const ctx = {
-    base: opts.base || '', children: new Set(opts.children || []), readOnly: !!opts.readOnly, open: new Set(),
+    base: opts.base || '', children: new Set(opts.children || []), readOnly: !!opts.readOnly, open: new Set(), tex: opts.tex !== false,
     embed: opts.embed, closeEmbed: opts.closeEmbed || (() => {}),
   };
   const editable = new Compartment();
@@ -356,7 +496,7 @@ export function create(opts) {
         history(), drawSelection(), EditorView.lineWrapping,
         markdown({ base: markdownLanguage }),
         syntaxHighlighting(highlight),
-        embedField(ctx), livePreview(ctx),
+        embedField(ctx), blockField(ctx), livePreview(ctx),
         autocompletion({ override: [linkComplete], icons: false }),
         editable.of([EditorView.editable.of(!ctx.readOnly), EditorState.readOnly.of(ctx.readOnly)]),
         keymap.of([
@@ -372,6 +512,28 @@ export function create(opts) {
         }),
         EditorView.domEventHandlers({
           mousedown(e, v) {
+            const copy = e.target.closest && e.target.closest('.cm-copy');
+            if (copy && v.contentDOM.contains(copy)) {
+              e.preventDefault();
+              const pos = v.posAtDOM(copy);
+              let node = syntaxTree(v.state).resolveInner(pos, -1);
+              while (node && node.name !== 'FencedCode') node = node.parent;
+              if (node) {
+                const a = v.state.doc.lineAt(node.from), b = v.state.doc.lineAt(node.to);
+                const body = b.number > a.number + 1 ? v.state.sliceDoc(v.state.doc.line(a.number + 1).from, v.state.doc.line(b.number - 1).to) : '';
+                copyText(body, copy);
+              }
+              return true;
+            }
+            // 그려진 표·수식을 누르면 그 자리를 편집합니다.
+            const block = e.target.closest && e.target.closest('.cm-table-render, .cm-math-block, .cm-math');
+            if (block && v.contentDOM.contains(block)) {
+              if (ctx.readOnly) return true;
+              e.preventDefault();
+              const pos = v.posAtDOM(block);
+              v.focus(); v.dispatch({ selection: { anchor: block.classList.contains('cm-math') ? pos + 1 : pos } });
+              return true;
+            }
             const ex = e.target.closest && e.target.closest('.ex');
             if (ex && v.contentDOM.contains(ex)) {
               e.preventDefault();
@@ -408,6 +570,7 @@ export function create(opts) {
       view.dispatch({ effects: [editable.reconfigure([EditorView.editable.of(!on), EditorState.readOnly.of(on)]), refresh.of(null)] });
     },
     setChildren(list) { ctx.children = new Set(list); view.dispatch({ effects: refresh.of(null) }); },
+    setTex(on) { ctx.tex = !!on; view.dispatch({ effects: refresh.of(null) }); },
     run(name) { const f = COMMANDS[name]; return f ? f(view) : false; },
     focus(atEnd) { view.focus(); if (atEnd) view.dispatch({ selection: { anchor: view.state.doc.length } }); },
     flush,

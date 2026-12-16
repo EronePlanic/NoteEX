@@ -71,9 +71,12 @@ body.no-side #sidebar { display: none; }
 #tools .icon { color: var(--muted); }
 #tools .icon:hover { color: var(--text); }
 #tools .txt { font-size: 13px; font-weight: 700; letter-spacing: -.02em; }
-body.reading #tools { opacity: .3; pointer-events: none; }
+body.reading #tools > :not([title^="전체 화면"]) { opacity: .3; pointer-events: none; }
 
-/* Note3D 켜기·끄기 (편집/보기와 별개) */
+/* TeX · Note3D 켜기·끄기 (편집/보기와 별개) */
+#texBtn { font-family: "KaTeX_Main", "Times New Roman", serif; font-size: 14px; padding: 4px 11px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg2); color: var(--faint); flex-shrink: 0; }
+#texBtn:hover { color: var(--text); }
+#texBtn.on { color: var(--text); border-color: var(--muted); }
 #note3dBtn { font-size: 12.5px; font-weight: 600; padding: 5px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg2); color: var(--faint); flex-shrink: 0; letter-spacing: .01em; }
 #note3dBtn:hover { color: var(--text); }
 #note3dBtn.on { color: #161616; background: #e6e6e6; border-color: #e6e6e6; }
@@ -234,7 +237,7 @@ body.mode-3d #tools3d { display: flex !important; }
 }
 .n3-card.root { background: #272727; border-color: #4c4c4c; }
 .n3-card.empty .n3-name { color: var(--miss); }
-.n3-card.dim { opacity: calc(var(--depth) * .16); }
+.n3-card.dim { opacity: calc(var(--depth) * .32); }
 .n3-card.gone { opacity: 0 !important; pointer-events: none; }
 .n3-card.hot { border-color: #a0a0a0; box-shadow: 0 0 0 1px #a0a0a0, 0 18px 56px rgba(0,0,0,.55); }
 .n3-card.focus { border-color: #dcdcdc; box-shadow: 0 0 0 1px #dcdcdc, 0 20px 64px rgba(0,0,0,.6); opacity: 1; }
@@ -290,3 +293,23 @@ body.mode-3d #tools3d { display: flex !important; }
 .n3-card.editing { border-color: #cfcfcf; box-shadow: 0 0 0 1px #cfcfcf, 0 20px 64px rgba(0,0,0,.6); opacity: 1; }
 .n3-body .cm-editor { font-size: 16px; }
 .n3-body .cm-editor .cm-content { padding-bottom: 2px; }
+
+/* ---------- 수식 / 표 / 코드 복사 ---------- */
+.cm-math { padding: 0 2px; cursor: text; }
+.cm-math-block, .math-display { display: block; text-align: center; padding: 8px 0; overflow-x: auto; cursor: text; }
+.cm-math-raw { color: var(--muted); font-family: var(--mono); font-size: .92em; }
+.katex { font-size: 1.08em; color: var(--text); }
+.tex-error { color: var(--miss); font-family: var(--mono); }
+.cm-table-render { padding: 6px 0; overflow-x: auto; cursor: text; }
+.cm-table-render table, .n3-body table { border-collapse: collapse; font-family: var(--font); font-size: .95em; }
+.cm-table-render th, .cm-table-render td { border: 1px solid var(--line); padding: 6px 14px; }
+.cm-table-render th { background: var(--bg2); font-weight: 600; }
+.cm-table-render tr:hover td { background: rgba(255,255,255,.03); }
+.cm-table-render code { font-family: var(--mono); font-size: .9em; background: var(--bg3); padding: 1px 4px; border-radius: 3px; }
+.cm-table-render mark { background: var(--hl); color: inherit; }
+.cm-codetop { position: relative; }
+.copy-btn { position: absolute; top: 6px; right: 8px; font-family: var(--font); font-size: 11.5px; line-height: 1; padding: 5px 9px; border-radius: 5px;
+  color: var(--muted); background: var(--bg3); border: 1px solid var(--line); cursor: pointer; opacity: .75; z-index: 1; }
+.copy-btn:hover { opacity: 1; color: var(--text); }
+.copy-btn.ok { color: var(--text); border-color: var(--muted); opacity: 1; }
+.n3-body pre { position: relative; padding-right: 64px; }
