@@ -2,7 +2,7 @@
 //
 // 조작
 //  - 빈 곳 왼쪽 드래그: 회전 / 오른쪽 드래그: 이동 / 휠: 확대·축소
-//  - 카드 위에서 휠: 그 카드만 크기 조절 (Shift+휠: 카드 내용 스크롤)
+//  - 카드 위에서 휠: 카드 내용 스크롤 / Shift+휠: 그 카드만 크기 조절
 //  - 카드 제목 끌기: 옮기기 / 제목 클릭: 가까이 보기 / Shift+클릭: 선택
 //  - 카드 오른쪽 점 끌기: 연결
 //  - Shift+빈 곳 드래그: 범위 선택 / 빈 곳 더블클릭: 새 노트
@@ -15,6 +15,7 @@ import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRe
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 const CARD_W = 460;
+const RES = 2;            // 카드를 2배 크기로 그린 뒤 줄여서, 가까이 봐도 글자가 선명하게 보이게 합니다.
 const SHADE = { child: 92, link: 165, hot: 245, dim: 56 };
 export const GROUP_COLORS = { 회색: [200, 200, 200], 노랑: [222, 190, 110], 초록: [130, 190, 140], 빨강: [214, 120, 110], 보라: [175, 140, 210] };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -92,7 +93,7 @@ export function create(container, opts = {}) {
 
   const hint = document.createElement('div');
   hint.className = 'n3-hint';
-  hint.innerHTML = '<b>드래그</b> 회전 · <b>오른쪽 드래그</b> 이동 · <b>휠</b> 확대 · <b>카드 위 휠</b> 카드 크기 · <b>Shift+드래그</b> 범위 선택 · <b>빈 곳 더블클릭</b> 새 노트 · <b>?</b> 도움말';
+  hint.innerHTML = '<b>드래그</b> 회전 · <b>오른쪽 드래그</b> 이동 · <b>휠</b> 확대 · <b>Shift+휠(카드 위)</b> 카드 크기 · <b>Shift+드래그</b> 범위 선택 · <b>빈 곳 더블클릭</b> 새 노트 · <b>?</b> 도움말';
   container.appendChild(hint);
 
   const selBar = document.createElement('div');
@@ -103,7 +104,8 @@ export function create(container, opts = {}) {
   controls.enableDamping = true; controls.dampingFactor = 0.08;
   controls.screenSpacePanning = true; controls.zoomSpeed = 0.9; controls.rotateSpeed = 0.6;
   controls.minDistance = 300; controls.maxDistance = 30000;
-  controls.maxPolarAngle = Math.PI * 0.495;                     // 바닥 아래로는 내려가지 않습니다.
+  controls.minPolarAngle = Math.PI * 0.02;
+  controls.maxPolarAngle = Math.PI * 0.98;                      // 위아래 어느 쪽이든 자유롭게 볼 수 있습니다.
   controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
   let nodes = [];          // { rel, name, parent, obj, el, pos, scale }
@@ -141,22 +143,27 @@ export function create(container, opts = {}) {
   const toScreen = (p) => { const v = p.clone().project(camera); return [(v.x + 1) * W / 2, (1 - v.y) * H / 2, v.z]; };
 
   // ---------- 카드 ----------
-  function applyScale(n) { n.obj.scale.setScalar(n.scale); }
+  function applyScale(n) { n.obj.scale.setScalar(n.scale / RES); }
   function makeCard(n) {
+    const holder = document.createElement('div');           // 3D 로 움직이는 바깥 상자
+    holder.className = 'n3-obj';
     const el = document.createElement('div');
     el.className = 'n3-card' + (n.depth === 0 ? ' root' : '') + (n.exists ? '' : ' empty');
     el.dataset.rel = n.rel;
     el.style.width = CARD_W + 'px';
+    el.style.zoom = RES;
+    holder.appendChild(el);
     const path = n.rel.includes('/') ? n.rel.split('/').slice(0, -1).join(' / ') : '문서';
     el.innerHTML = `
       <div class="n3-head"><div class="n3-path">${esc(path)}</div><div class="n3-name">${esc(n.name)}</div></div>
       <div class="n3-body">${n.html || `<p class="n3-none">${editable() ? '비어 있습니다. 눌러서 내용을 써 보세요.' : '비어 있습니다.'}</p>`}</div>
       <div class="n3-foot"><span>${n.chars ? n.chars.toLocaleString() + '자' : ''}${n.links ? ' · 연결 ' + n.links : ''}</span><button class="n3-open">열기</button></div>
       <div class="n3-port" title="끌어서 다른 노트에 연결"></div>`;
-    const obj = new CSS3DObject(el);
+    const obj = new CSS3DObject(holder);
     obj.position.copy(n.pos);
     cssScene.add(obj);
     n.el = el; n.obj = obj; applyScale(n);
+    opts.enhance && opts.enhance(el.querySelector('.n3-body'));
 
     el.addEventListener('pointerenter', () => setHover(n.rel));
     el.addEventListener('pointerleave', () => { if (hovered === n.rel) setHover(null); });
@@ -171,15 +178,23 @@ export function create(container, opts = {}) {
       const out = edges.filter((x) => x.from === n.rel && x.kind === 'link').map((x) => x.to);
       opts.onMenu && opts.onMenu(e, n.rel, out);
     });
-    // 카드 위 휠: 카드 크기 조절 / Shift+휠: 내용 스크롤
+    // 카드 위 휠: 내용 스크롤 / Shift+휠: 카드 크기 조절
     const body = el.querySelector('.n3-body');
     el.addEventListener('wheel', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      if (e.shiftKey) { body.scrollTop += e.deltaY || e.deltaX; return; }
-      const targets = selected.has(n.rel) && selected.size > 1 ? [...selected].map((r) => byRel.get(r)).filter(Boolean) : [n];
-      const k = Math.exp(-(e.deltaY || 0) * 0.0015);
-      for (const t of targets) { t.scale = clamp(t.scale * k, 0.4, 3.5); applyScale(t); store.scale[t.rel] = +t.scale.toFixed(3); }
-      persist();
+      const dy = e.deltaY || e.deltaX || 0;
+      if (e.shiftKey) {
+        e.preventDefault(); e.stopPropagation();
+        const targets = selected.has(n.rel) && selected.size > 1 ? [...selected].map((r) => byRel.get(r)).filter(Boolean) : [n];
+        const k = Math.exp(-dy * 0.0015);
+        for (const t of targets) { t.scale = clamp(t.scale * k, 0.4, 3.5); applyScale(t); store.scale[t.rel] = +t.scale.toFixed(3); }
+        persist(); return;
+      }
+      const max = body.scrollHeight - body.clientHeight;
+      if (max > 2 && !((dy < 0 && body.scrollTop <= 0) || (dy > 0 && body.scrollTop >= max - 1))) {
+        e.preventDefault(); e.stopPropagation();
+        body.scrollTop += dy / RES;
+      }
+      // 더 스크롤할 내용이 없으면 화면 확대·축소로 넘깁니다.
     }, { passive: false });
     body.addEventListener('pointerdown', (e) => {
       if (e.button === 0) e.stopPropagation();     // 글자 선택·편집이 되도록 회전을 막습니다.
@@ -279,8 +294,6 @@ export function create(container, opts = {}) {
   function groupSelected(name) {
     const members = [...selected];
     if (members.length < 1) return;
-    for (const g of store.groups) g.members = g.members.filter((m) => !members.includes(m));
-    store.groups = store.groups.filter((g) => g.members.length);
     store.groups.push({ id: 'g' + (gid++), name: name || `그룹 ${store.groups.length + 1}`, color: '회색', members });
     persist(); clearSelection(); buildGroups();
   }
@@ -299,7 +312,10 @@ export function create(container, opts = {}) {
       const col = GROUP_COLORS[g.color] || GROUP_COLORS.회색;
       el.style.setProperty('--gc', `rgb(${col.join(',')})`);
       el.innerHTML = `<span class="n3-gname">${esc(g.name)}</span><span class="n3-gcount">${g.members.length}</span>`;
-      const obj = new CSS3DObject(el);
+      el.style.zoom = RES;
+      const holder = document.createElement('div'); holder.className = 'n3-obj'; holder.appendChild(el);
+      const obj = new CSS3DObject(holder);
+      obj.scale.setScalar(1 / RES);
       cssScene.add(obj);
       el.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return; e.stopPropagation(); e.preventDefault();
@@ -368,6 +384,18 @@ export function create(container, opts = {}) {
   }
   const moving = new Map();
   function animateNode(n, to) { moving.set(n.rel, { n, from: n.pos.clone(), to, t0: performance.now() }); }
+
+  // ---------- 오른쪽 드래그(화면 이동) 뒤에는 오른쪽 클릭 메뉴를 막습니다 ----------
+  let rightDown = null, blockMenuUntil = 0;
+  container.addEventListener('pointerdown', (e) => { if (e.button === 2) rightDown = { x: e.clientX, y: e.clientY }; }, true);
+  const onRightUp = (e) => {
+    if (e.button !== 2 || !rightDown) return;
+    if (Math.abs(e.clientX - rightDown.x) + Math.abs(e.clientY - rightDown.y) > 4) blockMenuUntil = performance.now() + 400;
+    rightDown = null;
+  };
+  const onMenuCapture = (e) => { if (performance.now() < blockMenuUntil) { e.preventDefault(); e.stopImmediatePropagation(); blockMenuUntil = 0; } };
+  addEventListener('pointerup', onRightUp, true);
+  addEventListener('contextmenu', onMenuCapture, true);
 
   // ---------- 범위 선택 / 빈 곳 클릭 ----------
   let downInfo = null;
@@ -593,7 +621,7 @@ export function create(container, opts = {}) {
     for (const n of nodes) {
       n.obj.quaternion.copy(camera.quaternion);                 // 카드는 항상 화면을 향합니다.
       const d = tmp.subVectors(n.pos, camera.position).length();
-      const o = clamp(1.4 - d / 12000, 0.2, 1);                  // 멀수록 흐리게
+      const o = clamp(1.5 - d / 16000, 0.55, 1);                 // 멀수록 조금 흐리게
       if (Math.abs((n._o || 0) - o) > 0.02) { n.el.style.setProperty('--depth', o.toFixed(2)); n._o = o; }
     }
     updateGroupLabels();
@@ -697,6 +725,6 @@ export function create(container, opts = {}) {
     updateGroup(id, patch) { const g = store.groups.find((x) => x.id === id); if (!g) return; Object.assign(g, patch); persist(); buildGroups(); },
     removeGroup(id) { store.groups = store.groups.filter((g) => g.id !== id); persist(); buildGroups(); },
     placeNext(rel, pos) { store.pos[rel] = pos; },
-    destroy() { closeEditors(); clearTimeout(saveTimer); opts.save && opts.save(store); cancelAnimationFrame(raf); removeEventListener('keydown', onKey); ro.disconnect(); controls.dispose(); container.replaceChildren(); container.classList.remove('n3'); },
+    destroy() { removeEventListener('pointerup', onRightUp, true); removeEventListener('contextmenu', onMenuCapture, true); closeEditors(); clearTimeout(saveTimer); opts.save && opts.save(store); cancelAnimationFrame(raf); removeEventListener('keydown', onKey); ro.disconnect(); controls.dispose(); container.replaceChildren(); container.classList.remove('n3'); },
   };
 }

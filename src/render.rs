@@ -8,9 +8,12 @@ use std::collections::HashMap;
 pub struct Block { pub src: String, pub html: String }
 
 fn md(text: &str) -> String {
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_MATH;
     let events = Parser::new_ext(text, opts).map(|e| match e {
         Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
+        // 수식은 화면 쪽(KaTeX)에서 그리도록 표시만 해 둡니다.
+        Event::InlineMath(s) => Event::InlineHtml(format!(r#"<span class="math-inline">{}</span>"#, crate::links::escape(&s)).into()),
+        Event::DisplayMath(s) => Event::InlineHtml(format!(r#"<span class="math-display">{}</span>"#, crate::links::escape(&s)).into()),
         Event::SoftBreak => Event::HardBreak, // 줄바꿈이 그대로 보이도록 합니다.
         other => other,
     });
@@ -73,5 +76,12 @@ mod tests {
         assert!(b[1].html.contains("문서/풀 1"));
         assert!(b[2].src.contains("a\n\nb"));
         assert!(b[3].html.contains("<blockquote>") && b[3].html.contains("문서/풀 2"));
+    }
+    #[test]
+    fn math_and_html() {
+        let b = render_blocks("$a<b$ 와 $$x^2$$ <script>x</script>", "", &[]);
+        assert!(b[0].html.contains(r#"<span class="math-inline">a&lt;b</span>"#));
+        assert!(b[0].html.contains(r#"<span class="math-display">x^2</span>"#));
+        assert!(!b[0].html.contains("<script>"));
     }
 }

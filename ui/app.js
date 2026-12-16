@@ -69,11 +69,11 @@ const iconBtn = (name, title, size) => { const b = el('button', 'icon'); b.inner
 document.querySelectorAll('[data-icon]').forEach((b) => { b.innerHTML = svg(b.dataset.icon, b.classList.contains('sm') ? 16 : 18); });
 
 // ---------- 상태 ----------
-const state = { tabs: [], active: -1, mode: 'edit', reading: false, view3d: false, openNodes: new Set(), config: null };
+const state = { tabs: [], active: -1, mode: 'edit', reading: false, view3d: false, tex: true, openNodes: new Set(), config: null };
 const currentRel = () => (state.active >= 0 ? state.tabs[state.active] : null);
 function load(key, def) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? def; } catch { return def; } }
 function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
-function persist() { save('noteex.tabs', { tabs: state.tabs, active: state.active }); save('noteex.open', [...state.openNodes]); save('noteex.mode', state.mode); save('noteex.view3d', state.view3d); }
+function persist() { save('noteex.tabs', { tabs: state.tabs, active: state.active }); save('noteex.open', [...state.openNodes]); save('noteex.mode', state.mode); save('noteex.view3d', state.view3d); save('noteex.tex', state.tex); }
 
 let statusTimer;
 function status(msg, err = false, sticky = false) {
@@ -107,7 +107,7 @@ async function renderEntry(rel, container, depth) {
   rec.exists = data.exists;
   const host = el('div', 'entry'); container.appendChild(host);
   rec.api = NXEditor.create({
-    parent: host, doc: data.content, base: rel, children: data.children, readOnly: state.reading,
+    parent: host, doc: data.content, base: rel, children: data.children, readOnly: state.reading, tex: state.tex,
     onChange: (text) => saveEntry(rec, text),
     onFocus: () => { lastEditor = rec; updateCount(); },
     onLink: (link, how) => { if (how === 'tab') openTab(link.rel); },
@@ -199,8 +199,16 @@ function buildToolbar() {
     box.appendChild(b);
   }
 }
+function setTex(on) {
+  state.tex = on; persist();
+  $('#texBtn').classList.toggle('on', on);
+  for (const r of editors) r.api && r.api.setTex(on);
+  if (state.view3d) reload3D();
+  status(on ? '수식(TeX)을 그려서 보여 줍니다.' : '수식(TeX)을 원문 그대로 보여 줍니다.');
+}
 function runTool(cmd) {
   if (cmd === 'fullscreen') { api.fullscreen().catch((e) => status(String(e), true)); return; }
+  if (cmd === 'tex') { setTex(!state.tex); return; }
   if (state.reading) return;
   const rec = lastEditor && editors.has(lastEditor) ? lastEditor : [...editors].find((r) => r.depth === 0);
   if (rec && rec.api) rec.api.run(cmd);
@@ -245,6 +253,7 @@ async function enter3D() {
       store,
       editable: !state.reading,
       mountEditor: mountCardEditor,
+      enhance: (el) => NXEditor.enhanceHtml(el, { tex: state.tex }),
       save: (data) => api.saveSpace(data).catch((e) => status(String(e), true)),
       onOpen: (rel) => { openTabRaw(rel); setView3D(false); },
       onConnect: connectNotes,
@@ -268,7 +277,7 @@ function mountCardEditor(host, rel, onClosed) {
   api.read(rel).then((d) => {
     if (closed) return;
     api3 = NXEditor.create({
-      parent: host, doc: d.content, base: rel, children: d.children, readOnly: false,
+      parent: host, doc: d.content, base: rel, children: d.children, readOnly: false, tex: state.tex,
       onChange: (text) => { lastWrite = api.write(rel, text).catch((e) => status('저장하지 못했습니다: ' + e, true)); },
       linkClick: (link) => { if (space && !space.flyTo(link.rel, true)) { openTabRaw(link.rel); setView3D(false); } },
       onLink: (link) => { openTabRaw(link.rel); setView3D(false); },
@@ -366,6 +375,7 @@ $('#new3d').onclick = async () => {
   try { await api.newDoc(name); await reload3D(name); } catch (e) { status(String(e), true); }
 };
 $('#size3d').onclick = () => space && space.resetSizes();
+$('#texBtn').onclick = () => setTex(!state.tex);
 $('#help3d').onclick = () => $('#help').classList.remove('hidden');
 $('#helpClose').onclick = () => $('#help').classList.add('hidden');
 $('#help').addEventListener('mousedown', (e) => { if (e.target.id === 'help') $('#help').classList.add('hidden'); });
@@ -640,6 +650,8 @@ window.__TAURI__.event.listen('status', (e) => status(String(e.payload), true));
 // ---------- 시작 ----------
 (async () => {
   buildToolbar();
+  state.tex = load('noteex.tex', true) !== false;
+  $('#texBtn').classList.toggle('on', state.tex);
   state.config = await api.getConfig();
   const t = load('noteex.tabs', null);
   if (t && Array.isArray(t.tabs)) { state.tabs = t.tabs; state.active = Math.min(t.active, t.tabs.length - 1); }
