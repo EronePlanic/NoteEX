@@ -14,6 +14,8 @@ const api = {
   openFolder: () => invoke('open_notes_folder'),
   openUrl: (url) => invoke('open_url', { url }),
   version: () => invoke('app_version'),
+  pendingUpdate: () => invoke('pending_update'),
+  installUpdate: () => invoke('install_update'),
 };
 
 const $ = (s) => document.querySelector(s);
@@ -309,6 +311,18 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('beforeunload', () => { commitEdit(); });
 
+// ---------- 자동 업데이트 ----------
+// 새 버전이 확인되면 편집 중인 내용을 저장한 뒤 바로 설치하고 다시 실행합니다.
+let updating = false;
+async function applyUpdate(version) {
+  if (updating || !version) return; updating = true;
+  status(`NoteEX ${version} 업데이트를 설치하는 중입니다...`, false, true);
+  await commitEdit();
+  try { await api.installUpdate(); } catch (e) { updating = false; status(String(e), true); }
+}
+window.__TAURI__.event.listen('update-available', (e) => applyUpdate(e.payload));
+window.__TAURI__.event.listen('status', (e) => status(String(e.payload), true));
+
 // ---------- 시작 ----------
 (async () => {
   state.config = await api.getConfig();
@@ -321,4 +335,5 @@ window.addEventListener('beforeunload', () => { commitEdit(); });
   refresh();
   api.startup().then((m) => status(m)).then(drawTree).catch((e) => status(String(e), true));
   api.version().then((v) => { document.title = 'NoteEX ' + v; }).catch(() => {});
+  api.pendingUpdate().then(applyUpdate).catch(() => {});
 })();
