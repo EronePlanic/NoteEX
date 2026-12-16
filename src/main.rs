@@ -86,9 +86,10 @@ async fn sync_notes(s: State<'_, AppState>) -> R<SyncResult> {
 #[tauri::command]
 async fn startup(s: State<'_, AppState>) -> R<String> {
     let notes = s.notes_dir();
-    let mut msg = git::check_app_update(&s.home);
-    if notes.is_dir() { msg.push_str(" · "); msg.push_str(&git::sync_notes(&notes, &s.home, false).1); }
-    Ok(msg)
+    let mut parts: Vec<String> = Vec::new();
+    if config::is_dev_home(&s.home) { parts.push(git::check_app_update(&s.home)); }
+    if git::is_repo(&notes) { parts.push(git::sync_notes(&notes, &s.home, false).1); }
+    Ok(if parts.is_empty() { format!("NoteEX {} · 노트 폴더: {}", env!("CARGO_PKG_VERSION"), notes.display()) } else { parts.join(" · ") })
 }
 
 #[tauri::command]
@@ -112,7 +113,13 @@ fn main() {
         .setup(|app| {
             let home = config::app_home();
             let config_path = app.path().app_config_dir()?.join("config.json");
-            let config = Config::load(&config_path, &home);
+            // 기본 노트 폴더는 소스 폴더에서 실행하면 notes/, 설치판이면 문서\NoteEX를 사용합니다.
+            let default_notes = if config::is_dev_home(&home) {
+                home.join("notes")
+            } else {
+                app.path().document_dir().map(|d| d.join("NoteEX")).unwrap_or_else(|_| home.join("notes"))
+            };
+            let config = Config::load(&config_path, default_notes);
             app.manage(AppState { config: Mutex::new(config), config_path, home });
             Ok(())
         })

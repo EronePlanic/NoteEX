@@ -1,0 +1,36 @@
+# 태그(v*)를 올리거나 Actions 탭에서 직접 실행하면
+# Windows 설치 파일을 빌드해서 GitHub Releases에 올립니다.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: npx --yes @tauri-apps/cli@^2
+          tagName: v__VERSION__
+          releaseName: NoteEX v__VERSION__
+          releaseBody: 아래의 setup.exe 파일을 내려받아 실행하면 NoteEX가 설치됩니다.
+          releaseDraft: false
+          prerelease: false

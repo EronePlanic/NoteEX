@@ -8,7 +8,23 @@ NoteEX는 깃허브로 관리되는 확장형 노트입니다. Rust(Tauri 2)로 
 - **로컬 파일 기반** — 모든 노트가 `.md` 파일이므로 AI에게 바로 수정을 맡길 수 있습니다.
 - **자동 업데이트** — `NoteEX.bat`으로 실행하면 매번 최신 버전을 받아 빌드한 뒤 실행하며, 노트도 함께 받아옵니다.
 
-## 실행 방법 (Windows)
+## 다운로드
+
+[Releases](../../releases/latest) 페이지에서 `NoteEX_x.x.x_x64-setup.exe`를 내려받아 실행하면 설치됩니다.
+노트는 기본적으로 `문서\NoteEX` 폴더에 저장됩니다.
+
+## 릴리스 방법
+
+`tauri.conf.json`의 `version`을 올린 뒤 커밋하고, 같은 버전의 태그를 올리면 GitHub Actions가 설치 파일을 빌드해 Releases에 등록합니다.
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+GitHub의 **Actions → Release → Run workflow**에서 직접 실행할 수도 있습니다.
+
+## 소스에서 실행하기 (개발용, Windows)
 
 필요한 프로그램: [Rust](https://rustup.rs), [Git](https://git-scm.com), WebView2 (Windows 10/11에 기본 포함)
 
