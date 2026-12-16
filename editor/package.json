@@ -1,8 +1,10 @@
 {
   "name": "noteex-editor",
   "private": true,
-  "description": "NoteEX 편집기 (CodeMirror 6) 번들입니다. ui/vendor/editor.js 로 빌드됩니다.",
-  "scripts": { "build": "esbuild src/editor.js --bundle --minify --format=iife --global-name=NXEditor --outfile=../ui/vendor/editor.js" },
+  "description": "NoteEX 편집기(CodeMirror 6)와 Note3D(three.js) 번들입니다. ui/vendor/ 로 빌드됩니다.",
+  "scripts": {
+    "build": "esbuild src/editor.js --bundle --minify --format=iife --global-name=NXEditor --outfile=../ui/vendor/editor.js && esbuild src/note3d.js --bundle --minify --format=iife --global-name=NX3D --outfile=../ui/vendor/note3d.js"
+  },
   "dependencies": {
     "@codemirror/autocomplete": "^6",
     "@codemirror/commands": "^6",
@@ -11,7 +13,10 @@
     "@codemirror/state": "^6",
     "@codemirror/view": "^6",
     "@lezer/highlight": "^1",
-    "@lezer/markdown": "^1"
+    "@lezer/markdown": "^1",
+    "three": "^0.170.0"
   },
-  "devDependencies": { "esbuild": "^0.25" }
+  "devDependencies": {
+    "esbuild": "^0.25"
+  }
 }

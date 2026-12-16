@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod config;
+mod graph;
 mod git;
 mod links;
 mod notes;
@@ -111,6 +112,24 @@ fn delete_entry(s: State<'_, AppState>, rel: String) -> R<()> { notes::delete(&s
 #[tauri::command]
 async fn search(s: State<'_, AppState>, query: String) -> R<Vec<notes::Hit>> { Ok(notes::search(&s.notes_dir(), &query)) }
 
+/// Note3D: 모든 노트와 관계를 돌려줍니다.
+#[tauri::command]
+async fn graph_data(s: State<'_, AppState>) -> R<graph::Graph> { Ok(graph::build(&s.notes_dir())) }
+
+/// Note3D: 두 노트를 연결합니다.
+#[tauri::command]
+fn connect_notes(s: State<'_, AppState>, from: String, to: String) -> R<bool> {
+    let root = s.notes_dir(); notes::safe(&root, &from)?; notes::safe(&root, &to)?;
+    graph::connect(&root, &from, &to)
+}
+
+/// Note3D: 연결을 끊습니다.
+#[tauri::command]
+fn disconnect_notes(s: State<'_, AppState>, from: String, to: String) -> R<()> {
+    let root = s.notes_dir(); notes::safe(&root, &from)?;
+    graph::disconnect(&root, &from, &to)
+}
+
 #[tauri::command]
 fn read_raw(s: State<'_, AppState>, rel: String) -> R<Raw> {
     let root = s.notes_dir();
@@ -216,7 +235,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_config, set_boxed, pick_notes_dir, list_docs, new_doc, tree, render_entry, render_block, read_raw,
             write_entry, sync_notes, startup, open_notes_folder, open_url, app_version,
-            pending_update, install_update, toggle_fullscreen, read_entry, rename_entry, delete_entry, search
+            pending_update, install_update, toggle_fullscreen, read_entry, rename_entry, delete_entry, search,
+            graph_data, connect_notes, disconnect_notes
         ])
         .run(tauri::generate_context!())
         .expect("NoteEX를 실행하지 못했습니다.");

@@ -19,6 +19,9 @@ const api = {
   pendingUpdate: () => invoke('pending_update'),
   installUpdate: () => invoke('install_update'),
   fullscreen: () => invoke('toggle_fullscreen'),
+  graph: () => invoke('graph_data'),
+  connect: (from, to) => invoke('connect_notes', { from, to }),
+  disconnect: (from, to) => invoke('disconnect_notes', { from, to }),
 };
 
 const $ = (s) => document.querySelector(s);
@@ -64,11 +67,11 @@ const iconBtn = (name, title, size) => { const b = el('button', 'icon'); b.inner
 document.querySelectorAll('[data-icon]').forEach((b) => { b.innerHTML = svg(b.dataset.icon, b.classList.contains('sm') ? 16 : 18); });
 
 // ---------- 상태 ----------
-const state = { tabs: [], active: -1, reading: false, openNodes: new Set(), config: null };
+const state = { tabs: [], active: -1, mode: 'edit', reading: false, openNodes: new Set(), config: null };
 const currentRel = () => (state.active >= 0 ? state.tabs[state.active] : null);
 function load(key, def) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? def; } catch { return def; } }
 function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
-function persist() { save('noteex.tabs', { tabs: state.tabs, active: state.active }); save('noteex.open', [...state.openNodes]); save('noteex.reading', state.reading); }
+function persist() { save('noteex.tabs', { tabs: state.tabs, active: state.active }); save('noteex.open', [...state.openNodes]); save('noteex.mode', state.mode); }
 
 let statusTimer;
 function status(msg, err = false, sticky = false) {
@@ -201,17 +204,78 @@ function runTool(cmd) {
   if (rec && rec.api) rec.api.run(cmd);
 }
 
-// ---------- 편집 / 보기 모드 ----------
-function setMode(reading) {
+// ---------- 편집 / 보기 / Note3D 모드 ----------
+const MODE_LABEL = {
+  edit: '편집 모드',
+  read: '보기 모드 · 수정할 수 없습니다',
+  '3d': 'Note3D · 카드 제목을 끌어 옮기고, 오른쪽 점을 다른 카드로 끌어 연결합니다',
+};
+function setMode(mode) {
   flushAll();
-  state.reading = reading; persist();
-  document.body.classList.toggle('reading', reading);
-  for (const b of document.querySelectorAll('#modeSwitch button')) b.classList.toggle('on', (b.dataset.mode === 'read') === reading);
-  $('#modeLabel').textContent = reading ? '보기 모드 · 수정할 수 없습니다' : '편집 모드';
-  for (const r of editors) r.api && r.api.setReadOnly(reading);
-  const t = $('.inline-title'); if (t) t.readOnly = reading;
+  const was = state.mode;
+  state.mode = mode; state.reading = mode !== 'edit'; persist();
+  document.body.classList.toggle('reading', state.reading);
+  document.body.classList.toggle('mode-3d', mode === '3d');
+  for (const b of document.querySelectorAll('#modeSwitch button')) b.classList.toggle('on', b.dataset.mode === mode);
+  $('#modeLabel').textContent = MODE_LABEL[mode];
+  $('#content').classList.toggle('hidden', mode === '3d');
+  $('#space').classList.toggle('hidden', mode !== '3d');
+  if (mode === '3d') { enter3D(); return; }
+  if (was === '3d') { leave3D(); refresh(); return; }
+  for (const r of editors) r.api && r.api.setReadOnly(state.reading);
+  const t = $('.inline-title'); if (t) t.readOnly = state.reading;
 }
-document.querySelectorAll('#modeSwitch button').forEach((b) => { b.onclick = () => setMode(b.dataset.mode === 'read'); });
+document.querySelectorAll('#modeSwitch button').forEach((b) => { b.onclick = () => { if (b.dataset.mode !== state.mode) setMode(b.dataset.mode); }; });
+
+// ---------- Note3D ----------
+let space = null;
+async function enter3D() {
+  destroyAll(); $('#content').replaceChildren();
+  if (!space) {
+    space = NX3D.create($('#space'), {
+      onOpen: (rel) => { openTabRaw(rel); setMode('edit'); },
+      onConnect: connectNotes,
+      onMenu: cardMenu,
+    });
+  }
+  await reload3D(currentRel());
+}
+function leave3D() { if (space) { space.destroy(); space = null; } $('#find3d').value = ''; }
+async function reload3D(focusRel) {
+  if (!space) return;
+  try { const g = await api.graph(); space.setData(g, focusRel); $('#count').textContent = `노트 ${g.nodes.length} · 연결 ${g.edges.length}`; }
+  catch (e) { status('노트를 불러오지 못했습니다: ' + e, true); }
+}
+async function connectNotes(from, to) {
+  try {
+    const added = await api.connect(from, to);
+    status(added ? `연결했습니다: ${lastName(from)} → ${lastName(to)}` : '이미 연결되어 있습니다.');
+    if (added) await reload3D();
+  } catch (e) { status(String(e), true); }
+}
+function cardMenu(e, rel, outgoing) {
+  const items = [
+    ['편집 모드로 열기', () => { openTabRaw(rel); setMode('edit'); }],
+    ['가까이 보기', () => space && space.flyTo(rel, true)],
+  ];
+  if (outgoing.length) {
+    items.push('|');
+    for (const to of outgoing) items.push([`연결 끊기: ${lastName(to)}`, async () => {
+      try { await api.disconnect(rel, to); status(`연결을 끊었습니다: ${lastName(rel)} → ${lastName(to)}`); reload3D(); } catch (er) { status(String(er), true); }
+    }]);
+  }
+  items.push('|', ['새 하위 항목', async () => { await newChild(rel, true); reload3D(); }], ['이름 바꾸기', async () => { await renamePrompt(rel); reload3D(); }], '|', ['삭제', async () => { await deleteEntry(rel); reload3D(); }, true]);
+  showMenu(e, items);
+}
+$('#find3d').addEventListener('input', (e) => { if (space) { const m = space.search(e.target.value); $('#count').textContent = e.target.value ? `찾은 노트 ${m.length}` : ''; } });
+$('#find3d').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && space) { const m = space.search(e.target.value); if (m[0]) space.flyTo(m[0], true); }
+  if (e.key === 'Escape') { e.target.value = ''; space && space.search(''); }
+});
+$('#fit3d').onclick = () => space && space.fit();
+$('#layout3d').onclick = () => space && space.relayout();
+$('#here3d').onclick = () => { const r = currentRel(); if (space && r) space.flyTo(r, true); };
+$('#space').addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- 파일 트리 (사이드바) ----------
 let treeGen = 0;
@@ -271,7 +335,7 @@ async function newDocument() {
   const name = await ask('새 문서 이름을 입력해 주세요'); if (!name) return;
   try { await api.newDoc(name); openTab(name); } catch (e) { status(String(e), true); }
 }
-async function newChild(rel) {
+async function newChild(rel, stay = false) {
   const name = await ask(`'${lastName(rel)}' 아래에 만들 항목 이름을 입력해 주세요`); if (!name) return;
   const child = rel + '/' + name;
   try {
@@ -280,7 +344,9 @@ async function newChild(rel) {
     // 상위 문서 끝에 링크를 붙여 바로 찾아갈 수 있게 합니다.
     const p = await api.read(rel);
     if (!p.content.includes(`{{${name}}}`)) await api.write(rel, (p.content.trimEnd() ? p.content.trimEnd() + '\n\n' : '') + `{{${name}}}\n`);
-    state.openNodes.add(rel); openTab(child);
+    state.openNodes.add(rel);
+    if (stay) { drawTree(); return; }
+    openTab(child);
   } catch (e) { status(String(e), true); }
 }
 async function renamePrompt(rel) {
@@ -316,11 +382,12 @@ async function deleteEntry(rel) {
 }
 
 // ---------- 탭 ----------
-function openTab(rel) {
+function openTabRaw(rel) {
   let i = state.tabs.indexOf(rel);
   if (i < 0) { state.tabs.push(rel); i = state.tabs.length - 1; }
-  state.active = i; refresh();
+  state.active = i;
 }
+function openTab(rel) { openTabRaw(rel); refresh(); }
 function closeTab(i) {
   state.tabs.splice(i, 1);
   if (state.active >= state.tabs.length) state.active = state.tabs.length - 1;
@@ -347,6 +414,7 @@ async function refresh() {
   flushAll(); destroyAll();
   persist(); drawTabs(); drawTree();
   const rel = currentRel();
+  if (state.mode === '3d') { if (rel && space) space.flyTo(rel, true); return; }
   const page = el('div', 'page');
   $('#content').replaceChildren(page);
   if (!rel) {
@@ -449,9 +517,11 @@ $('#openFolderBtn').onclick = () => api.openFolder().catch((e) => status(String(
 
 document.addEventListener('keydown', (e) => {
   if (!$('#modal').classList.contains('hidden')) return;
+  if (e.target.id === 'find3d' && !(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (e.key === 'F11') { e.preventDefault(); api.fullscreen().catch((er) => status(String(er), true)); }
-  else if (mod && k === 'e') { e.preventDefault(); if (currentRel()) setMode(!state.reading); }
+  else if (mod && k === 'e') { e.preventDefault(); setMode(state.mode === 'edit' ? 'read' : 'edit'); }
+  else if (mod && k === 'g') { e.preventDefault(); setMode(state.mode === '3d' ? 'edit' : '3d'); }
   else if (mod && (k === 'p' || k === 'o' || (e.shiftKey && k === 'f'))) { e.preventDefault(); openPalette(); }
   else if (mod && k === 'w' && state.active >= 0) { e.preventDefault(); closeTab(state.active); }
   else if (mod && k === 'n') { e.preventDefault(); newDocument(); }
@@ -480,9 +550,10 @@ window.__TAURI__.event.listen('status', (e) => status(String(e.payload), true));
   if (t && Array.isArray(t.tabs)) { state.tabs = t.tabs; state.active = Math.min(t.active, t.tabs.length - 1); }
   state.openNodes = new Set(load('noteex.open', []));
   if (load('noteex.side', true) === false) document.body.classList.add('no-side');
-  setMode(load('noteex.reading', false) === true);
   if (!state.tabs.length) { const tree = await api.tree('').catch(() => []); if (tree[0]) { state.tabs = [tree[0].rel]; state.active = 0; } }
-  refresh();
+  const mode = load('noteex.mode', 'edit');
+  setMode(['edit', 'read', '3d'].includes(mode) ? mode : 'edit');
+  if (state.mode !== '3d') refresh(); else { drawTabs(); drawTree(); }
   api.startup().then((m) => status(m)).then(drawTree).catch((e) => status(String(e), true));
   api.version().then((v) => { document.title = 'NoteEX ' + v; }).catch(() => {});
   api.pendingUpdate().then(applyUpdate).catch(() => {});
