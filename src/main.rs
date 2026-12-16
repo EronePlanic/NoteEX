@@ -59,7 +59,7 @@ fn list_docs(s: State<'_, AppState>) -> Vec<String> { notes::children(&s.notes_d
 #[tauri::command]
 fn new_doc(s: State<'_, AppState>, name: String) -> R<()> {
     let root = s.notes_dir();
-    if name.contains('/') || name.starts_with('.') || name.starts_with('_') { return Err("이름에 사용할 수 없는 문자가 있습니다.".into()); }
+    notes::check_name(&name)?;
     if notes::entry_file(&root, &name).is_some() { return Err("같은 이름의 문서가 이미 있습니다.".into()); }
     notes::write(&root, &name, "")
 }
@@ -86,6 +86,30 @@ fn render_block(s: State<'_, AppState>, rel: String, src: String) -> R<String> {
     let children = notes::children(&root, &rel);
     Ok(render::render_blocks(&src, &rel, &children).into_iter().map(|b| b.html).collect::<Vec<_>>().join(""))
 }
+
+#[derive(Serialize)]
+struct RawEntry { exists: bool, content: String, children: Vec<String> }
+
+/// 편집기용으로 원문과 하위 항목 목록을 읽습니다.
+#[tauri::command]
+fn read_entry(s: State<'_, AppState>, rel: String) -> R<RawEntry> {
+    let root = s.notes_dir();
+    notes::safe(&root, &rel)?;
+    let children = notes::children(&root, &rel);
+    Ok(match notes::read(&root, &rel) {
+        Some(c) => RawEntry { exists: true, content: c, children },
+        None => RawEntry { exists: false, content: String::new(), children },
+    })
+}
+
+#[tauri::command]
+fn rename_entry(s: State<'_, AppState>, rel: String, name: String) -> R<String> { notes::rename(&s.notes_dir(), &rel, &name) }
+
+#[tauri::command]
+fn delete_entry(s: State<'_, AppState>, rel: String) -> R<()> { notes::delete(&s.notes_dir(), &rel) }
+
+#[tauri::command]
+async fn search(s: State<'_, AppState>, query: String) -> R<Vec<notes::Hit>> { Ok(notes::search(&s.notes_dir(), &query)) }
 
 #[tauri::command]
 fn read_raw(s: State<'_, AppState>, rel: String) -> R<Raw> {
@@ -192,7 +216,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_config, set_boxed, pick_notes_dir, list_docs, new_doc, tree, render_entry, render_block, read_raw,
             write_entry, sync_notes, startup, open_notes_folder, open_url, app_version,
-            pending_update, install_update, toggle_fullscreen
+            pending_update, install_update, toggle_fullscreen, read_entry, rename_entry, delete_entry, search
         ])
         .run(tauri::generate_context!())
         .expect("NoteEX를 실행하지 못했습니다.");
