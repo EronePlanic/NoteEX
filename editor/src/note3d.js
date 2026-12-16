@@ -1,7 +1,7 @@
 // Note3D: 노트를 3D 공간에 카드로 띄우고, 노트 사이의 관계를 선으로 보여 줍니다.
 //
 // 조작
-//  - 빈 곳 왼쪽 드래그: 회전 / 오른쪽 드래그: 이동 / 휠: 확대·축소
+//  - 빈 곳 왼쪽 드래그: 이동 / 오른쪽 드래그: 회전 / 휠: 확대·축소
 //  - 카드 위에서 휠: 카드 내용 스크롤 / Shift+휠: 그 카드만 크기 조절
 //  - 카드 제목 끌기: 옮기기 / 제목 클릭: 가까이 보기 / Shift+클릭: 선택
 //  - 카드 오른쪽 점 끌기: 연결
@@ -93,7 +93,7 @@ export function create(container, opts = {}) {
 
   const hint = document.createElement('div');
   hint.className = 'n3-hint';
-  hint.innerHTML = '<b>드래그</b> 회전 · <b>오른쪽 드래그</b> 이동 · <b>휠</b> 확대 · <b>Shift+휠(카드 위)</b> 카드 크기 · <b>Shift+드래그</b> 범위 선택 · <b>빈 곳 더블클릭</b> 새 노트 · <b>?</b> 도움말';
+  hint.innerHTML = '<b>드래그</b> 이동 · <b>오른쪽 드래그</b> 회전 · <b>휠</b> 확대 · <b>Shift+휠(카드 위)</b> 카드 크기 · <b>Shift+드래그</b> 범위 선택 · <b>빈 곳 더블클릭</b> 새 노트 · <b>?</b> 도움말';
   container.appendChild(hint);
 
   const selBar = document.createElement('div');
@@ -106,7 +106,7 @@ export function create(container, opts = {}) {
   controls.minDistance = 300; controls.maxDistance = 30000;
   controls.minPolarAngle = Math.PI * 0.02;
   controls.maxPolarAngle = Math.PI * 0.98;                      // 위아래 어느 쪽이든 자유롭게 볼 수 있습니다.
-  controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };   // 왼쪽: 이동, 오른쪽: 회전
 
   let nodes = [];          // { rel, name, parent, obj, el, pos, scale }
   let byRel = new Map();
@@ -116,6 +116,10 @@ export function create(container, opts = {}) {
   const selected = new Set();
   let tween = null;
   let gridY = -800;
+  let dirty = true;
+  const cardRO = new ResizeObserver((entries) => { for (const e of entries) { const n = nodes.find((x) => x.obj && x.obj.element === e.target); if (n) n.h = null; } dirty = true; });
+  const markDirty = () => { dirty = true; };
+  controls.addEventListener('change', markDirty);
   let segs = [];               // 화면에 그려진 선분 (클릭 판정용)
 
   // ---------- 크기 ----------
@@ -126,6 +130,7 @@ export function create(container, opts = {}) {
     canvas.width = w * DPR; canvas.height = h * DPR; canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
     css.setSize(w, h);
     overlay.setAttribute('width', w); overlay.setAttribute('height', h);
+    dirty = true;
   }
   const ro = new ResizeObserver(resize); ro.observe(container);
 
@@ -143,7 +148,7 @@ export function create(container, opts = {}) {
   const toScreen = (p) => { const v = p.clone().project(camera); return [(v.x + 1) * W / 2, (1 - v.y) * H / 2, v.z]; };
 
   // ---------- 카드 ----------
-  function applyScale(n) { n.obj.scale.setScalar(n.scale / RES); }
+  function applyScale(n) { n.obj.scale.setScalar(n.scale / RES); n.h = null; lastCam = ''; dirty = true; }
   function makeCard(n) {
     const holder = document.createElement('div');           // 3D 로 움직이는 바깥 상자
     holder.className = 'n3-obj';
@@ -164,6 +169,7 @@ export function create(container, opts = {}) {
     cssScene.add(obj);
     n.el = el; n.obj = obj; applyScale(n);
     opts.enhance && opts.enhance(el.querySelector('.n3-body'));
+    cardRO.observe(holder);
 
     el.addEventListener('pointerenter', () => setHover(n.rel));
     el.addEventListener('pointerleave', () => { if (hovered === n.rel) setHover(null); });
@@ -228,6 +234,7 @@ export function create(container, opts = {}) {
       if (pointerRay(ev).ray.intersectPlane(plane, hit)) {
         const delta = hit.clone().sub(start);
         group.forEach((g, i) => { g.pos.copy(origin[i]).add(delta); g.obj.position.copy(g.pos); });
+        dirty = true;
       }
     };
     const up = (ev) => {
@@ -327,12 +334,13 @@ export function create(container, opts = {}) {
       el.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
       groupObjs.set(g.id, { obj, el, g });
     }
+    dirty = true;
   }
   function updateGroupLabels() {
     for (const [, { obj, g }] of groupObjs) {
       const gc = groupCenter(g); if (!gc) { obj.visible = false; continue; }
       obj.visible = true;
-      let top = -Infinity; for (const m of gc.ms) top = Math.max(top, m.pos.y + 260 * m.scale);
+      let top = -Infinity; for (const m of gc.ms) top = Math.max(top, m.pos.y + (cardHeight(m) / 2 + 40) * m.scale);
       obj.position.set(gc.c.x, top + 120, gc.c.z);
       obj.quaternion.copy(camera.quaternion);
     }
@@ -346,22 +354,31 @@ export function create(container, opts = {}) {
     for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
     return lo.slice(0, -1).concat(hi.slice(0, -1));
   }
+  const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), corner = new THREE.Vector3();
+  function cardHeight(n) {
+    // 카드의 실제 높이는 한 번만 재서 기억해 둡니다.
+    if (n.h == null) n.h = (n.obj.element.offsetHeight || 400) / RES;
+    return n.h;
+  }
   function drawGroups() {
-    for (const [, { el, g }] of groupObjs) {
+    if (!groupObjs.size) return;
+    camRight.setFromMatrixColumn(camera.matrixWorld, 0); camUp.setFromMatrixColumn(camera.matrixWorld, 1);
+    for (const [, { obj, g }] of groupObjs) {
       const pts = [];
+      const addCorner = (center, dx, dy) => {
+        corner.copy(center).addScaledVector(camRight, dx).addScaledVector(camUp, dy).project(camera);
+        if (corner.z < 1) pts.push([(corner.x + 1) * W / 2, (1 - corner.y) * H / 2]);
+      };
       for (const m of g.members) {
-        const n = byRel.get(m); if (!n || !n.el || toScreen(n.pos)[2] >= 1) continue;   // 카메라 뒤의 카드는 빼고 그립니다.
-        const r = n.el.getBoundingClientRect(), c = container.getBoundingClientRect();
-        if (r.width === 0) continue;
-        const pad = 26;
-        pts.push([r.left - c.left - pad, r.top - c.top - pad], [r.right - c.left + pad, r.top - c.top - pad], [r.left - c.left - pad, r.bottom - c.top + pad], [r.right - c.left + pad, r.bottom - c.top + pad]);
+        const n = byRel.get(m); if (!n || !n.obj) continue;
+        const w = (CARD_W * n.scale) / 2 + 30, h = (cardHeight(n) * n.scale) / 2 + 30;
+        addCorner(n.pos, -w, -h); addCorner(n.pos, w, -h); addCorner(n.pos, -w, h); addCorner(n.pos, w, h);
       }
-      const lr = el.getBoundingClientRect(), c = container.getBoundingClientRect();
-      if (lr.width) pts.push([lr.left - c.left - 14, lr.top - c.top - 10], [lr.right - c.left + 14, lr.top - c.top - 10]);
+      if (obj.visible) { addCorner(obj.position, -160, 60); addCorner(obj.position, 160, 60); }
       if (pts.length < 3) continue;
-      const h = hull(pts);
+      const hl = hull(pts);
       const col = GROUP_COLORS[g.color] || GROUP_COLORS.회색;
-      g2.beginPath(); h.forEach((p, i) => (i ? g2.lineTo(p[0], p[1]) : g2.moveTo(p[0], p[1]))); g2.closePath();
+      g2.beginPath(); hl.forEach((p, i) => (i ? g2.lineTo(p[0], p[1]) : g2.moveTo(p[0], p[1]))); g2.closePath();
       g2.fillStyle = `rgba(${col.join(',')},0.06)`; g2.fill();
       g2.setLineDash([10, 8]); g2.lineWidth = 1.2; g2.strokeStyle = `rgba(${col.join(',')},0.45)`; g2.stroke(); g2.setLineDash([]);
     }
@@ -385,7 +402,7 @@ export function create(container, opts = {}) {
   const moving = new Map();
   function animateNode(n, to) { moving.set(n.rel, { n, from: n.pos.clone(), to, t0: performance.now() }); }
 
-  // ---------- 오른쪽 드래그(화면 이동) 뒤에는 오른쪽 클릭 메뉴를 막습니다 ----------
+  // ---------- 오른쪽 드래그(회전) 뒤에는 오른쪽 클릭 메뉴를 막습니다 ----------
   let rightDown = null, blockMenuUntil = 0;
   container.addEventListener('pointerdown', (e) => { if (e.button === 2) rightDown = { x: e.clientX, y: e.clientY }; }, true);
   const onRightUp = (e) => {
@@ -466,7 +483,10 @@ export function create(container, opts = {}) {
       n.el.classList.toggle('match', !!(matches && matches.has(n.rel)));
       n.el.classList.toggle('focus', n.rel === focused);
       n.el.classList.toggle('sel', selected.has(n.rel));
+      n._o = null;                                              // 흐림 정도를 다시 계산하게 합니다.
     }
+    lastCam = '';
+    dirty = true;
     drawSelBar();
   }
   function setHover(rel) { hovered = rel; applyClasses(); }
@@ -502,8 +522,8 @@ export function create(container, opts = {}) {
     fg.clearRect(0, 0, W, H);
     const camDist = camera.position.distanceTo(controls.target);
     const step = 400 * Math.pow(2, Math.max(0, Math.floor(Math.log2(camDist / 5000))));
-    const span = step * 44;                                       // 이 거리까지 그리고, 멀수록 흐려집니다.
-    const piece = step * 4;
+    const span = step * 40;                                       // 이 거리까지 그리고, 멀수록 흐려집니다.
+    const piece = step * 6;
     const cx = Math.round(camera.position.x / step) * step, cz = Math.round(camera.position.z / step) * step;
     const alphaAt = (d) => 0.09 * Math.pow(clamp(1 - d / span, 0, 1), 1.8);
     fg.lineWidth = 1;
@@ -601,8 +621,10 @@ export function create(container, opts = {}) {
 
   let raf = 0;
   const tmp = new THREE.Vector3();
+  let lastCam = '';
   function frame(now) {
     raf = requestAnimationFrame(frame);
+    if (tween || moving.size) dirty = true;
     if (tween) {
       const k = Math.min(1, (now - tween.t0) / tween.ms), e = ease(k);
       camera.position.lerpVectors(tween.fromPos, tween.toPos, e);
@@ -616,13 +638,26 @@ export function create(container, opts = {}) {
         if (k >= 1) { moving.delete(rel); store.pos[rel] = m.n.pos.toArray().map(Math.round); persist(); }
       }
     }
-    controls.update();
+    controls.update();                                           // 움직임이 있으면 'change' 로 dirty 가 됩니다.
+    if (!dirty) return;                                          // 바뀐 것이 없으면 아무것도 다시 그리지 않습니다.
+    dirty = false;
     camera.updateMatrixWorld();
-    for (const n of nodes) {
-      n.obj.quaternion.copy(camera.quaternion);                 // 카드는 항상 화면을 향합니다.
-      const d = tmp.subVectors(n.pos, camera.position).length();
-      const o = clamp(1.5 - d / 16000, 0.55, 1);                 // 멀수록 조금 흐리게
-      if (Math.abs((n._o || 0) - o) > 0.02) { n.el.style.setProperty('--depth', o.toFixed(2)); n._o = o; }
+    const camKey = camera.matrixWorld.elements.join(',');
+    const camMoved = camKey !== lastCam; lastCam = camKey;
+    if (camMoved) {
+      // 화면 밖·카메라 뒤의 카드는 아예 숨겨서 그리는 양을 줄입니다.
+      const halfW = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
+      for (const n of nodes) {
+        n.obj.quaternion.copy(camera.quaternion);               // 카드는 항상 화면을 향합니다.
+        tmp.copy(n.pos).applyMatrix4(camera.matrixWorldInverse);
+        const dist = -tmp.z;
+        const margin = (CARD_W * n.scale) * 0.9;
+        const vis = dist > 50 && dist < 60000 && Math.abs(tmp.x) < dist * halfW * 1.15 + margin && Math.abs(tmp.y) < dist * (halfW / camera.aspect) * 1.15 + margin;
+        if (n.obj.visible !== vis) n.obj.visible = vis;
+        if (!vis) continue;
+        const o = Math.round(clamp(1.5 - dist / 16000, 0.55, 1) * 10) / 10;   // 멀수록 조금 흐리게 (0.1 단위로만 바꿉니다)
+        if (n._o !== o) { n.el.style.opacity = n.el.classList.contains('dim') ? (o * 0.32).toFixed(2) : o; n._o = o; }
+      }
     }
     updateGroupLabels();
     css.render(cssScene, camera);
@@ -641,7 +676,7 @@ export function create(container, opts = {}) {
   function setData(data, focusRel) {
     lastData = data;
     closeEditors();
-    for (const n of nodes) cssScene.remove(n.obj);
+    for (const n of nodes) { cssScene.remove(n.obj); cardRO.unobserve(n.obj.element); }
     const prev = new Map(nodes.map((n) => [n.rel, n.pos]));
     edges = data.edges || [];
     const linkCount = new Map();
@@ -670,13 +705,14 @@ export function create(container, opts = {}) {
     store.groups = store.groups.filter((g) => g.members.length);
     for (const r of [...selected]) if (!byRel.has(r)) selected.delete(r);
     gridY = Math.min(0, ...nodes.map((n) => n.pos.y)) - 700;
-    persist(); buildGroups(); applyClasses();
+    persist(); buildGroups(); applyClasses(); lastCam = ''; dirty = true;
     if (focusRel && byRel.has(focusRel)) flyTo(focusRel, true); else if (!prev.size) fitTo();
   }
   function relayout() {
     for (const n of nodes) n.pos.set((Math.random() - 0.5) * 2400, (Math.random() - 0.5) * 600, (Math.random() - 0.5) * 2400);
     layout(nodes, edges, new Set());
     for (const n of nodes) { n.obj.position.copy(n.pos); store.pos[n.rel] = n.pos.toArray().map(Math.round); }
+    lastCam = ''; dirty = true;
     gridY = Math.min(0, ...nodes.map((n) => n.pos.y)) - 700;
     persist(); fitTo();
   }
@@ -725,6 +761,6 @@ export function create(container, opts = {}) {
     updateGroup(id, patch) { const g = store.groups.find((x) => x.id === id); if (!g) return; Object.assign(g, patch); persist(); buildGroups(); },
     removeGroup(id) { store.groups = store.groups.filter((g) => g.id !== id); persist(); buildGroups(); },
     placeNext(rel, pos) { store.pos[rel] = pos; },
-    destroy() { removeEventListener('pointerup', onRightUp, true); removeEventListener('contextmenu', onMenuCapture, true); closeEditors(); clearTimeout(saveTimer); opts.save && opts.save(store); cancelAnimationFrame(raf); removeEventListener('keydown', onKey); ro.disconnect(); controls.dispose(); container.replaceChildren(); container.classList.remove('n3'); },
+    destroy() { cardRO.disconnect(); removeEventListener('pointerup', onRightUp, true); removeEventListener('contextmenu', onMenuCapture, true); closeEditors(); clearTimeout(saveTimer); opts.save && opts.save(store); cancelAnimationFrame(raf); removeEventListener('keydown', onKey); ro.disconnect(); controls.dispose(); container.replaceChildren(); container.classList.remove('n3'); },
   };
 }

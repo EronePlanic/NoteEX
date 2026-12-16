@@ -232,18 +232,18 @@ body.mode-3d #tools3d { display: flex !important; }
 .n3-card {
   --depth: 1;
   position: relative; background: #222; border: 1px solid #3a3a3a; border-radius: 12px; color: var(--text);
-  box-shadow: 0 16px 50px rgba(0,0,0,.5); font-family: var(--font); font-size: 16px; line-height: 1.6;
-  opacity: var(--depth); transition: opacity .25s, border-color .2s, box-shadow .2s; cursor: default; user-select: text;
+  font-family: var(--font); font-size: 16px; line-height: 1.6; cursor: default; user-select: text;
+  /* 그림자·애니메이션은 3D 화면에서 무거우므로 강조 상태에만 씁니다. */
 }
 .n3-card.root { background: #272727; border-color: #4c4c4c; }
 .n3-card.empty .n3-name { color: var(--miss); }
-.n3-card.dim { opacity: calc(var(--depth) * .32); }
+.n3-card.dim { opacity: .3; }
 .n3-card.gone { opacity: 0 !important; pointer-events: none; }
-.n3-card.hot { border-color: #a0a0a0; box-shadow: 0 0 0 1px #a0a0a0, 0 18px 56px rgba(0,0,0,.55); }
-.n3-card.focus { border-color: #dcdcdc; box-shadow: 0 0 0 1px #dcdcdc, 0 20px 64px rgba(0,0,0,.6); opacity: 1; }
+.n3-card.hot { border-color: #a0a0a0; box-shadow: 0 0 0 1px #a0a0a0; }
+.n3-card.focus { border-color: #dcdcdc; box-shadow: 0 0 0 1px #dcdcdc, 0 12px 40px rgba(0,0,0,.5); }
 .n3-card.match { border-color: #dcdcdc; }
-.n3-card.sel { border-color: #f0f0f0; box-shadow: 0 0 0 3px rgba(240,240,240,.55), 0 18px 56px rgba(0,0,0,.55); }
-.n3-card.drop { border-color: #ffffff; box-shadow: 0 0 0 3px #ffffff, 0 20px 64px rgba(0,0,0,.6); }
+.n3-card.sel { border-color: #f0f0f0; box-shadow: 0 0 0 3px rgba(240,240,240,.55); }
+.n3-card.drop { border-color: #ffffff; box-shadow: 0 0 0 3px #ffffff; }
 .n3-card.moving { opacity: .88; }
 .n3-head { padding: 14px 20px 10px; border-bottom: 1px solid #333; cursor: move; }
 .n3-path { font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -265,13 +265,13 @@ body.mode-3d #tools3d { display: flex !important; }
 .n3-open { font-size: 13px; color: var(--muted); padding: 4px 12px; border-radius: 6px; border: 1px solid #3a3a3a; }
 .n3-open:hover { color: var(--text); background: #2e2e2e; }
 .n3-port { position: absolute; right: -11px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%;
-  background: #1e1e1e; border: 2px solid #8a8a8a; cursor: crosshair; transition: background .15s, border-color .15s; }
+  background: #1e1e1e; border: 2px solid #8a8a8a; cursor: crosshair; }
 .n3-port:hover { background: #e6e6e6; border-color: #e6e6e6; }
 .n3-card .ex { cursor: pointer; }
 
 /* 그룹 이름표 */
 .n3-group { display: flex; align-items: center; gap: 10px; padding: 9px 18px; border-radius: 999px; font-family: var(--font); font-size: 22px; font-weight: 700;
-  color: var(--gc); background: rgba(30,30,30,.92); border: 1.5px solid var(--gc); cursor: move; white-space: nowrap; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+  color: var(--gc); background: rgba(30,30,30,.92); border: 1.5px solid var(--gc); cursor: move; white-space: nowrap; }
 .n3-gcount { font-size: 14px; font-weight: 600; opacity: .7; }
 
 /* 도움말 */
@@ -290,15 +290,20 @@ body.mode-3d #tools3d { display: flex !important; }
 /* Note3D 카드 편집 */
 .n3.n3-edit .n3-body { cursor: text; }
 .n3-body.editing { padding: 10px 18px; }
-.n3-card.editing { border-color: #cfcfcf; box-shadow: 0 0 0 1px #cfcfcf, 0 20px 64px rgba(0,0,0,.6); opacity: 1; }
+.n3-card.editing { border-color: #cfcfcf; box-shadow: 0 0 0 1px #cfcfcf; }
 .n3-body .cm-editor { font-size: 16px; }
 .n3-body .cm-editor .cm-content { padding-bottom: 2px; }
 
 /* ---------- 수식 / 표 / 코드 복사 ---------- */
 .cm-math { padding: 0 2px; cursor: text; }
-.cm-math-block, .math-display { display: block; text-align: center; padding: 8px 0; overflow-x: auto; cursor: text; }
+.cm-math-block, .math-display { display: block; text-align: center; padding: 12px 0; overflow-x: auto; overflow-y: hidden; cursor: text; }
 .cm-math-raw { color: var(--muted); font-family: var(--mono); font-size: .92em; }
-.katex { font-size: 1.08em; color: var(--text); }
+/* 수식은 주변(코드 블록, 흐린 카드 등)의 색을 물려받지 않고 항상 밝고 크게 보이게 합니다. */
+.cm-math, .cm-math-block, .math-inline, .math-display { color: #f2f2f2 !important; opacity: 1; font-style: normal; }
+.katex { font-size: 1.22em; color: #f2f2f2; -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+.cm-math-block .katex, .math-display .katex { font-size: 1.45em; }
+.katex .mord, .katex .mop, .katex .mbin, .katex .mrel, .katex .mopen, .katex .mclose, .katex .mpunct, .katex .minner { color: inherit; }
+.katex .frac-line, .katex .sqrt > .root, .katex .hide-tail svg, .katex svg { border-color: currentColor; color: inherit; fill: currentColor; }
 .tex-error { color: var(--miss); font-family: var(--mono); }
 .cm-table-render { padding: 6px 0; overflow-x: auto; cursor: text; }
 .cm-table-render table, .n3-body table { border-collapse: collapse; font-family: var(--font); font-size: .95em; }
@@ -313,3 +318,7 @@ body.mode-3d #tools3d { display: flex !important; }
 .copy-btn:hover { opacity: 1; color: var(--text); }
 .copy-btn.ok { color: var(--text); border-color: var(--muted); opacity: 1; }
 .n3-body pre { position: relative; padding-right: 64px; }
+
+/* 3D 카드 렌더링 최적화 */
+.n3-obj { contain: layout style; }
+.n3-card { contain: layout style; }
