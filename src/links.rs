@@ -11,9 +11,14 @@ pub const MARK: char = '\u{2063}'; // 보이지 않는 구분 문자입니다.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link { pub label: String, pub name: String, pub rel: String, pub exists: Option<bool> }
 
+#[cfg(test)]
 pub fn resolve(text: &str, base: &str, children: &[String]) -> (String, Vec<Link>) {
+    resolve_with(text, base, children, &mut HashMap::new())
+}
+
+/// 문서를 여러 블록으로 나눠 처리할 때, 같은 단어의 등장 횟수를 블록 사이에서 이어서 셉니다.
+pub fn resolve_with(text: &str, base: &str, children: &[String], count: &mut HashMap<String, u32>) -> (String, Vec<Link>) {
     let kids: HashSet<&str> = children.iter().map(String::as_str).collect();
-    let mut count: HashMap<String, u32> = HashMap::new();
     let mut links = Vec::new();
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
