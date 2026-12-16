@@ -34,3 +34,4 @@ jobs:
           releaseBody: 아래의 setup.exe 파일을 내려받아 실행하면 NoteEX가 설치됩니다.
           releaseDraft: false
           prerelease: false
+          includeUpdaterJson: false

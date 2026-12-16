@@ -6,12 +6,13 @@ mod git;
 mod links;
 mod notes;
 mod render;
+mod update;
 
 use config::Config;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -23,6 +24,9 @@ impl AppState {
 }
 
 type R<T> = Result<T, String>;
+
+/// 확인된 새 버전을 화면 쪽에서 설치를 요청할 때까지 보관합니다.
+struct PendingUpdate(Mutex<Option<update::NewVersion>>);
 
 #[derive(Serialize)]
 struct Entry { rel: String, exists: bool, blocks: Vec<render::Block>, children: Vec<String> }
@@ -120,6 +124,37 @@ fn open_url(app: AppHandle, url: String) -> R<()> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// 깃허브 Releases에서 새 버전을 확인합니다. 새 버전이 있으면 화면에 알립니다.
+async fn check_update(app: AppHandle) {
+    let current = app.package_info().version.to_string();
+    match tauri::async_runtime::spawn_blocking(move || update::check(&current)).await {
+        Ok(Ok(Some(nv))) => {
+            let version = nv.version.clone();
+            *app.state::<PendingUpdate>().0.lock().unwrap() = Some(nv);
+            let _ = app.emit("update-available", version);
+        }
+        Ok(Err(e)) => { let _ = app.emit("status", format!("업데이트를 확인하지 못했습니다: {e}")); }
+        _ => {}
+    }
+}
+
+/// 이미 확인된 새 버전이 있으면 그 버전을 알려 줍니다. (화면이 늦게 열린 경우를 위한 것입니다.)
+#[tauri::command]
+fn pending_update(p: State<'_, PendingUpdate>) -> Option<String> {
+    p.0.lock().unwrap().as_ref().map(|u| u.version.clone())
+}
+
+/// 새 버전을 내려받고, NoteEX를 종료한 뒤 설치하고 다시 실행합니다.
+#[tauri::command]
+async fn install_update(app: AppHandle, p: State<'_, PendingUpdate>) -> R<()> {
+    let nv = p.0.lock().unwrap().take().ok_or("설치할 업데이트가 없습니다.")?;
+    let setup = tauri::async_runtime::spawn_blocking(move || update::download(&nv)).await.map_err(|e| e.to_string())??;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    update::run_installer(&setup, &exe)?;
+    app.exit(0);
+    Ok(())
+}
+
 #[tauri::command]
 fn app_version(app: AppHandle) -> String { app.package_info().version.to_string() }
 
@@ -137,12 +172,20 @@ fn main() {
                 app.path().document_dir().map(|d| d.join("NoteEX")).unwrap_or_else(|_| home.join("notes"))
             };
             let config = Config::load(&config_path, default_notes);
+            let dev = config::is_dev_home(&home);
             app.manage(AppState { config: Mutex::new(config), config_path, home });
+            app.manage(PendingUpdate(Mutex::new(None)));
+            // 설치판에서만 실행할 때마다 업데이트를 확인합니다. (소스 실행은 NoteEX.bat이 처리합니다.)
+            if !dev {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(check_update(handle));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_config, set_boxed, pick_notes_dir, list_docs, new_doc, tree, render_entry, render_block, read_raw,
-            write_entry, sync_notes, startup, open_notes_folder, open_url, app_version
+            write_entry, sync_notes, startup, open_notes_folder, open_url, app_version,
+            pending_update, install_update
         ])
         .run(tauri::generate_context!())
         .expect("NoteEX를 실행하지 못했습니다.");
