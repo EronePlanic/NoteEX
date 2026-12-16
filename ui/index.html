@@ -28,12 +28,20 @@
     <div id="tabs"></div>
     <div id="toolbar">
       <div id="tools"></div>
+      <div id="tools3d" class="hidden">
+        <input id="find3d" type="text" spellcheck="false" placeholder="노트 찾기 (Enter 로 이동)" />
+        <button id="fit3d" class="pill">전체 보기</button>
+        <button id="layout3d" class="pill">다시 배치</button>
+        <button id="here3d" class="pill">현재 노트로</button>
+      </div>
       <div id="modeSwitch" role="tablist" title="Ctrl+E 로 전환">
         <button data-mode="edit">편집</button>
         <button data-mode="read">보기</button>
+        <button data-mode="3d" title="Note3D: 노트를 3D 공간에서 함께 보고 연결합니다 (Ctrl+G)">Note3D</button>
       </div>
     </div>
     <div id="content"></div>
+    <div id="space" class="hidden"></div>
     <footer id="statusbar"><span id="modeLabel"></span><span id="count"></span><span id="status"></span></footer>
   </main>
 
@@ -55,6 +63,7 @@
   <div id="menu" class="hidden"></div>
 
   <script src="vendor/editor.js"></script>
+  <script src="vendor/note3d.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -185,3 +185,62 @@ body.reading .inline-title { pointer-events: none; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::selection { background: rgba(255,255,255,.18); }
 .exp .cm-editor .cm-content { padding-bottom: 0; }
+
+/* ---------- Note3D ---------- */
+#tools3d { flex: 1; display: flex; align-items: center; gap: 8px; }
+#find3d { width: 240px; background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 13px; outline: none; }
+#find3d:focus { border-color: var(--faint); }
+.pill { font-size: 12.5px; padding: 5px 11px; border-radius: 6px; color: var(--muted); border: 1px solid var(--line); background: var(--bg2); }
+.pill:hover { color: var(--text); background: var(--bg3); }
+body.mode-3d #tools { display: none; }
+body.mode-3d #tools3d { display: flex !important; }
+
+#space { flex: 1; position: relative; overflow: hidden; min-height: 0;
+  background: radial-gradient(ellipse at 50% 35%, #232323 0%, #1a1a1a 55%, #141414 100%); }
+.n3-gl, .n3-css { position: absolute; inset: 0; }
+.n3-css { cursor: grab; }
+.n3-css:active { cursor: grabbing; }
+.n3.linking .n3-css, .n3.linking .n3-card { cursor: crosshair !important; }
+.n3-overlay { position: absolute; inset: 0; pointer-events: none; display: none; }
+.n3-overlay.on { display: block; }
+.n3-overlay line { stroke: #e6e6e6; stroke-width: 1.5; stroke-dasharray: 6 5; }
+.n3-hint { position: absolute; left: 14px; bottom: 12px; font-size: 11.5px; color: var(--faint); pointer-events: none; }
+.n3-hint b { color: var(--muted); font-weight: 500; }
+
+.n3-card {
+  --depth: 1;
+  background: #222; border: 1px solid #383838; border-radius: 10px; color: var(--text);
+  box-shadow: 0 12px 40px rgba(0,0,0,.45); font-family: var(--font); font-size: 14px; line-height: 1.6;
+  opacity: var(--depth); transition: opacity .25s, border-color .2s, box-shadow .2s; cursor: default; user-select: text;
+}
+.n3-card.root { background: #262626; border-color: #4a4a4a; }
+.n3-card.empty .n3-name { color: var(--miss); }
+.n3-card.dim { opacity: calc(var(--depth) * .16); }
+.n3-card.hot { border-color: #9a9a9a; box-shadow: 0 0 0 1px #9a9a9a, 0 16px 50px rgba(0,0,0,.55); }
+.n3-card.focus { border-color: #d8d8d8; box-shadow: 0 0 0 1px #d8d8d8, 0 18px 60px rgba(0,0,0,.6); opacity: 1; }
+.n3-card.match { border-color: #d8d8d8; }
+.n3-card.drop { border-color: #ffffff; box-shadow: 0 0 0 2px #ffffff, 0 18px 60px rgba(0,0,0,.6); }
+.n3-card.moving { opacity: .85; }
+.n3-head { padding: 12px 16px 8px; border-bottom: 1px solid #333; cursor: move; }
+.n3-path { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.n3-name { font-size: 17px; font-weight: 700; }
+.n3-body { padding: 10px 16px; max-height: 210px; overflow-y: auto; }
+.n3-card.focus .n3-body { max-height: 460px; }
+.n3-body > :first-child { margin-top: 0; } .n3-body > :last-child { margin-bottom: 0; }
+.n3-body p, .n3-body ul, .n3-body ol, .n3-body blockquote, .n3-body pre { margin: 0 0 .5em; }
+.n3-body h1, .n3-body h2, .n3-body h3, .n3-body h4 { margin: .2em 0 .35em; line-height: 1.3; }
+.n3-body h1 { font-size: 1.3em; } .n3-body h2 { font-size: 1.18em; } .n3-body h3 { font-size: 1.08em; }
+.n3-body blockquote { border-left: 2px solid var(--faint); padding-left: 12px; color: var(--muted); }
+.n3-body code { background: var(--bg3); padding: 1px 4px; border-radius: 3px; font-family: var(--mono); font-size: .88em; }
+.n3-body pre { background: #1b1b1b; padding: 8px 10px; border-radius: 6px; overflow-x: auto; }
+.n3-body pre code { background: none; padding: 0; }
+.n3-body ul, .n3-body ol { padding-left: 1.3em; }
+.n3-body table { border-collapse: collapse; font-size: .9em; } .n3-body td, .n3-body th { border: 1px solid var(--line); padding: 3px 8px; }
+.n3-body .n3-none { color: var(--faint); }
+.n3-foot { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 8px 16px; font-size: 11.5px; color: var(--faint); border-top: 1px solid #2e2e2e; }
+.n3-open { font-size: 12px; color: var(--muted); padding: 3px 10px; border-radius: 5px; border: 1px solid #3a3a3a; }
+.n3-open:hover { color: var(--text); background: #2e2e2e; }
+.n3-port { position: absolute; right: -9px; top: 50%; width: 16px; height: 16px; margin-top: -8px; border-radius: 50%;
+  background: #1e1e1e; border: 2px solid #8a8a8a; cursor: crosshair; transition: transform .15s, background .15s; }
+.n3-port:hover { background: #e6e6e6; border-color: #e6e6e6; }
+.n3-card .ex { cursor: pointer; }
